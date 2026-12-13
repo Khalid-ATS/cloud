@@ -169,6 +169,11 @@ function ghCalcGame(entries, mode, mult) {
 
     total *= streakMult * ptsMult * rankMult * mult;
 
+    if (mode !== "duo") {
+      const gapMult = pointsGapMultOf(entries, r);
+      if (gapMult !== 1) total = total > 0 ? total * gapMult : total < 0 ? total / gapMult : total;
+    }
+
     let change = Math.round(total) || 0;
     if (change < 0) change = -Math.min(-change, r.elo);
     return change;
