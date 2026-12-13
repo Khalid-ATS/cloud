@@ -56,6 +56,7 @@ async function logHistory(ids, modes, source, extra) {
       };
       if (extra && extra.gameId) row.game_id = extra.gameId;
       if (extra && extra.before && extra.before[id]) row.stats_before = extra.before[id];
+      if (extra && extra.meta && extra.meta[id]) row.stats_after = { ...row.stats_after, _game: extra.meta[id] };
       rows.push(row);
     }
   }
@@ -67,6 +68,7 @@ async function logHistory(ids, modes, source, extra) {
     return;
   }
   lcCache.clear();
+  if (typeof gtInvalidate === "function") gtInvalidate();
   if (lcId) lcLoad();
 }
 
