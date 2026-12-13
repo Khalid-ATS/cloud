@@ -342,15 +342,15 @@ function recalcElo() {
     let total = base + opponentAdjustment;
 
     /*
-      Starter multiplier applies ONLY if games played is exactly 0.
-      Any previous game means no starter multiplier.
+      Starter multiplier applies ONLY while games won is exactly 0.
+      Any previous win means no starter multiplier.
     */
     const stats = viewOf(r.p);
     const gamesPlayed =
       n0(stats.games_won) + n0(stats.games_lost);
 
     const zeroUsed =
-      gamesPlayed === 0 ? ZERO_MULT[r.pos] : null;
+      n0(stats.games_won) === 0 ? ZERO_MULT[r.pos] : null;
 
     if (zeroUsed !== null)
       total *= zeroUsed;
@@ -367,15 +367,12 @@ function recalcElo() {
     else if (losing)
       total = total / perfM * impM;
 
-    /* Game streak multiplier */
-    const streak = Math.max(
-      0,
-      n0(viewOf(r.p).game_streak)
-    );
-
-    const streakMult = streak > 0
-      ? streak * 2
-      : 1;
+    /* Streak multiplier: only boosts gains. Win streak or (pity) loss streak, +0.1 per game */
+    const winStreak = Math.max(0, n0(viewOf(r.p).game_streak));
+    const lossStreak = Math.max(0, n0(viewOf(r.p).game_loss_streak));
+    const streakCount = Math.max(winStreak, lossStreak);
+    const streakMult = gaining ? (10 + streakCount) / 10 : 1;
+    const streakWhy = winStreak >= lossStreak ? "win streak" : "loss streak";
 
     /* Points multiplier */
     const ptsMult = pointsMultOf(pts);
@@ -422,10 +419,10 @@ function recalcElo() {
         ? ` · ×${rankMult.toFixed(2)} (rank)`
         : "") +
       (zeroUsed !== null
-        ? ` · ×${zeroUsed} (0 games)`
+        ? ` · ×${zeroUsed} (0 wins)`
         : "") +
       (streakMult !== 1
-        ? ` · ×${streakMult} (game streak)`
+        ? ` · ×${streakMult.toFixed(1)} (${streakWhy})`
         : "") +
       (pts > 0
         ? ` · ×${ptsMult.toFixed(3)} (points)`
@@ -571,13 +568,13 @@ function recalcDuo() {
       ? Math.max(total, 0)
       : Math.min(total, 0);
 
-    /* Starter multiplier only when games played is exactly 0. */
+    /* Starter multiplier only while games won is exactly 0. */
     const stats = viewOf(r.p);
     const gamesPlayed =
       n0(stats.games_won) + n0(stats.games_lost);
 
     const zeroUsed =
-      gamesPlayed === 0 ? ZERO_MULT[r.pos] : null;
+      n0(stats.games_won) === 0 ? ZERO_MULT[r.pos] : null;
 
     if (zeroUsed !== null)
       total *= zeroUsed;
@@ -594,15 +591,12 @@ function recalcDuo() {
     else if (losing)
       total = total / perfM * impM;
 
-    /* Game streak multiplier */
-    const streak = Math.max(
-      0,
-      n0(viewOf(r.p).game_streak)
-    );
-
-    const streakMult = streak > 0
-      ? streak * 2
-      : 1;
+    /* Streak multiplier: only boosts gains. Win streak or (pity) loss streak, +0.1 per game */
+    const winStreak = Math.max(0, n0(viewOf(r.p).game_streak));
+    const lossStreak = Math.max(0, n0(viewOf(r.p).game_loss_streak));
+    const streakCount = Math.max(winStreak, lossStreak);
+    const streakMult = gaining ? (10 + streakCount) / 10 : 1;
+    const streakWhy = winStreak >= lossStreak ? "win streak" : "loss streak";
 
     /* Points multiplier */
     const ptsMult = pointsMultOf(pts);
@@ -649,10 +643,10 @@ function recalcDuo() {
         ? ` · ×${rankMult.toFixed(2)} (rank)`
         : "") +
       (zeroUsed !== null
-        ? ` · ×${zeroUsed} (0 games)`
+        ? ` · ×${zeroUsed} (0 wins)`
         : "") +
       (streakMult !== 1
-        ? ` · ×${streakMult} (game streak)`
+        ? ` · ×${streakMult.toFixed(1)} (${streakWhy})`
         : "") +
       (pts > 0
         ? ` · ×${ptsMult.toFixed(3)} (points)`
@@ -705,5 +699,19 @@ $("eloSave").onclick = async () => {
 
   $("eloModal").classList.add("hidden");
   await loadPlayers();
+
+  const lossRows = [];
+  for (const id of ghIds) {
+    const p = players.find(x => x.id === id);
+    const b = ghBefore[id];
+    if (!p || !b) continue;
+    const lost = n0(forMode(p, eloMode).games_lost) > n0(b.games_lost);
+    const cur = lost ? n0(b.game_loss_streak) + 1 : 0;
+    lossRows.push({ player_id: id, mode: eloMode, game_loss_streak: cur, game_best_loss_streak: Math.max(n0(b.game_best_loss_streak), cur) });
+  }
+  const ls = await db.rpc("set_loss_streaks", { p_password: adminPassword, p_rows: lossRows });
+  if (ls.error) alert("Game saved, but the loss streaks could not be saved: " + ls.error.message);
+  await loadPlayers();
+
   await logHistory(ghIds, [eloMode], "game", { gameId: ghGame, before: ghBefore });
 };
