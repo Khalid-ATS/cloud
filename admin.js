@@ -1,5 +1,7 @@
 /* ---------- Admin Panel: password, then the two options ---------hi- */
 $("updateBtn").onclick = () => {
+  // Already logged in since the page was loaded: skip the password
+  if (adminPassword) { $("adminModal").classList.remove("hidden"); return; }
   $("pwInput").value = ""; $("pwError").textContent = "";
   $("pwModal").classList.remove("hidden"); $("pwInput").focus();
 };
