@@ -69,3 +69,12 @@
   .lc-left { max-width: 360px; }
   .lc-info { grid-template-columns: 1fr; }
 }
+
+.gh-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; max-height: 320px; overflow-y: auto; }
+.gh-row {
+  display: grid; grid-template-columns: 1fr 1fr auto; gap: 12px; align-items: center;
+  background: var(--panel2); border: 1px solid var(--border); border-radius: 12px; padding: 8px 12px; font-size: 13px;
+}
+.gh-when { color: var(--muted); }
+.gh-what { font-weight: 600; white-space: pre; }
+.gh-del { padding: 6px 12px; font-size: 13px; }
