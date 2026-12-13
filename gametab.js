@@ -112,6 +112,10 @@ function gtRender() {
     b.onclick = () => { gtFilter = k; gtCount = 30; gtRender(); };
     seg.append(b);
   }
+  const trio = gtEl("button", "", "Trios");
+  trio.type = "button";
+  trio.disabled = true;
+  seg.append(trio);
 
   $("gtMore").classList.add("hidden");
   if (gtLoading && !gtGames.length) { list.innerHTML = `<div class="empty">Loading games…</div>`; return; }
