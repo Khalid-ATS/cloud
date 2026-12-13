@@ -13,7 +13,7 @@ function ghNewId() {
 function ghStats(p, mode) {
   const v = forMode(p, mode);
   const o = {};
-  for (const k of STAT_KEYS) o[k] = n0(v[k]);
+  for (const k of [...STAT_KEYS, ...LOSS_KEYS]) o[k] = n0(v[k]);
   return o;
 }
 
@@ -60,6 +60,10 @@ function ghPlan(current, rows, targetId) {
       for (const k of GH_ADD) a[k] = Math.max(n0(b[k]) + d[k], 0);
       a.game_streak = d.games_won > 0 ? n0(b.game_streak) + 1 : 0;
       a.game_best_streak = Math.max(n0(b.game_best_streak), a.game_streak);
+      if ("game_loss_streak" in b) {
+        a.game_loss_streak = d.games_lost > 0 ? n0(b.game_loss_streak) + 1 : 0;
+        a.game_best_loss_streak = Math.max(n0(b.game_best_loss_streak), a.game_loss_streak);
+      }
       a.peak_elo = Math.max(n0(b.peak_elo), ghElo(a));
       a.highest_single_game_points = Math.max(n0(b.highest_single_game_points), d.career_points);
       patches.push({ id: l.id, elo: ghElo(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: a });
@@ -114,6 +118,15 @@ async function ghMembers(row) {
 async function ghWriteStats(p, mode, stats) {
   const nums = {};
   for (const k of STAT_KEYS) nums[k] = n0(stats[k]);
+  const res = await ghWriteMain(p, mode, nums);
+  if (res.error || !("game_loss_streak" in stats)) return res;
+  return db.rpc("set_loss_streaks", {
+    p_password: adminPassword,
+    p_rows: [{ player_id: p.id, mode, game_loss_streak: n0(stats.game_loss_streak), game_best_loss_streak: n0(stats.game_best_loss_streak) }],
+  });
+}
+
+async function ghWriteMain(p, mode, nums) {
   if (mode === "duo") {
     return db.rpc("admin_save_duo_stats", { p_password: adminPassword, p_id: p.id, p_data: nums });
   }
