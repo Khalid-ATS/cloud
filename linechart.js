@@ -38,21 +38,25 @@ const lcView = (p) => forMode(p, lcMode);
 const lcGames = (v) => n0(v.games_won) + n0(v.games_lost);
 const lcSigned = (x) => (x > 0 ? "+" : "") + fmt(x);
 
-async function logHistory(ids, modes, source) {
+async function logHistory(ids, modes, source, extra) {
   const rows = [];
   for (const id of ids) {
     const p = players.find(x => x.id === id);
     if (!p) continue;
     for (const m of modes) {
       const v = forMode(p, m);
-      rows.push({
+      const row = {
         player_id: p.id,
         mode: m,
         elo: eloOf(v),
         games_won: n0(v.games_won),
         games_lost: n0(v.games_lost),
         source,
-      });
+        stats_after: ghStats(p, m),
+      };
+      if (extra && extra.gameId) row.game_id = extra.gameId;
+      if (extra && extra.before && extra.before[id]) row.stats_before = extra.before[id];
+      rows.push(row);
     }
   }
   if (!rows.length) return;
@@ -206,7 +210,7 @@ function lcRenderBadges() {
   const p = lcPlayer();
   const box = $("lcBadges");
   if (!p) { box.innerHTML = `<span class="lc-muted">Select a player to see their badges.</span>`; return; }
-  const html = sortBadges(p.badges).map(chipHtml).join("");
+  const html = mainBadges(p.badges).map(k => chipHtml(k)).join("") + seasonalHtml(p);
   box.innerHTML = html || `<span class="lc-muted">No badges yet.</span>`;
 }
 
