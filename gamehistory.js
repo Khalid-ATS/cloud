@@ -124,60 +124,7 @@ function ghEditPlan(rows, targetId, newDelta, meta) {
 // entries: [{ elo, wins, streak, lossStreak, pos, perf, imp, pts }]  (elo/wins/streaks = values BEFORE the game)
 // In Duos, pos 1 = won team, pos 2 = lost team.
 function ghCalcGame(entries, mode, mult) {
-  return entries.map((r) => {
-    let base, opponentAdjustment, opponentMultiplier, total;
-
-    if (mode === "duo") {
-      const won = r.pos === 1;
-      const opp = entries.filter(o => (o.pos === 1) !== won).map(o => o.elo).sort((x, y) => y - x);
-      const high = opp[0] ?? 0, low = opp[1] ?? 0;
-      const duoValue = (high + (r.elo > low ? -low : low)) / 2;
-      opponentMultiplier = opponentScaleOf(opp);
-      opponentAdjustment = (won ? 1 : -1) * duoValue * opponentMultiplier;
-      base = won ? DUO_BASE_WIN : -DUO_BASE_LOSS;
-      total = base + opponentAdjustment;
-      total = won ? Math.max(total, 0) : Math.min(total, 0);
-    } else {
-      const others = entries.filter(o => o !== r);
-      const sorted = [...others].sort((x, y) => y.elo - x.elo);
-      const highest = sorted[0]?.elo ?? r.elo;
-      const int_1 = Math.abs(highest - r.elo);
-      const anchor = (highest + r.elo + int_1) / 3;
-      const remaining = sorted.slice(1);
-      const remAvg = remaining.length ? remaining.reduce((s, o) => s + o.elo, 0) / remaining.length : 0;
-      const above = remaining.length > 0 && remaining.every(o => r.elo > o.elo);
-      const oppValue = above ? anchor - remAvg : anchor + remAvg;
-      opponentMultiplier = opponentScaleOf(remaining.map(o => o.elo));
-      opponentAdjustment = (r.pos === 1 ? 1 : -1) * oppValue * opponentMultiplier;
-      base = POS_BASE[r.pos];
-      total = base + opponentAdjustment;
-    }
-
-    if (r.wins === 0) total *= ZERO_MULT[r.pos];
-
-    const perfM = predMultOf(r.perf);
-    const impM = predMultOf(r.imp);
-    const gaining = total > 0;
-    const losing = total < 0;
-    if (gaining) total = total * perfM / impM;
-    else if (losing) total = total / perfM * impM;
-
-    const streakCount = Math.max(0, r.streak, r.lossStreak);
-    const streakMult = gaining ? (10 + streakCount) / 10 : 1;
-    const ptsMult = pointsMultOf(r.pts);
-    const rankMult = total > 0 ? Math.max(RANK_MIN_MULT, 1 - rankIndexOf(r.elo) * RANK_DECAY) : 1;
-
-    total *= streakMult * ptsMult * rankMult * mult;
-
-    if (mode !== "duo") {
-      const gapMult = pointsGapMultOf(entries, r);
-      if (gapMult !== 1) total = total > 0 ? total * gapMult : total < 0 ? total / gapMult : total;
-    }
-
-    let change = Math.round(total) || 0;
-    if (change < 0) change = -Math.min(-change, r.elo);
-    return change;
-  });
+  return eloChanges(entries, mode, mult).map(x => x.change);
 }
 
 async function ghChain(playerId, mode) {
