@@ -1,543 +1,515 @@
-/* ---------- Editable numbers, grouped like the profile tabs ---------- */
-// Everything else (Games Played, Current/Net Elo, ratios, percentages) is calculated automatically.
-const NUM_SECTIONS = {
-  Games: [
-    ["games_won", "Games Won"],
-    ["games_lost", "Games Lost"],
-    ["game_streak", "Current Game Win Streak"],
-    ["game_best_streak", "Highest Game Win Streak"],
-    ["game_loss_streak", "Current Game Loss Streak"],
-    ["game_best_loss_streak", "Highest Game Loss Streak"],
-  ],
-  Predictions: [
-    ["perfect_predictions", "Perfect Predictions"],
-    ["imperfect_predictions", "Imperfect Predictions"],
-  ],
-  Elo: [
-    ["gross_elo_earned", "Gross Elo Earned"],
-    ["gross_elo_lost", "Gross Elo Lost"],
-    ["peak_elo", "Peak Elo"],
-  ],
-  Points: [
-    ["career_points", "Overall Career Points"],
-    ["highest_single_game_points", "Highest Single-Game Points"],
-  ],
-};
-const NUM_KEYS = Object.values(NUM_SECTIONS).flat().map(x => x[0]);
+/* ---------- Elo numbers you may want to tweak ---------- */
+const POS_BASE = { 1: 10, 2: 20, 3: 10, 4: 20 };
+const ZERO_MULT = { 1: 31, 2: 8, 3: 8, 4: 2 };
 
-let avatarValue = "";      // "" = default picture, otherwise a small image as a data URL
-let selectedBadges = [];
-let seasonalOpen = false;
-let pickerOpen = false;    // is the badge tray open?
-let chosen = false;        // has a player (or "None") been picked yet?
-let selectedId = null;     // null = new profile, otherwise the ID of the player being edited
-let ddOpen = false;        // is the player list open?
-let activeTab = null;      // which category is open
-let editMode = "solo";     // which gamemode's numbers are shown in the boxes ("solo" or "duo")
-let statDraft = { solo: {}, duo: {} };   // what is typed in the number boxes, for each gamemode
+/* Duos: base Elo for the winning team (+) and the losing team (-) */
+const DUO_BASE_WIN = 20;
+const DUO_BASE_LOSS = 20;
 
-/* ---------- Picture ---------- */
-// Shrinks the chosen image to a 256x256 square so it stays small
-function processImage(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error("Could not read that file."));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error("That file is not a picture."));
-      img.onload = () => {
-        const S = 256;
-        const c = document.createElement("canvas");
-        c.width = S; c.height = S;
-        const ctx = c.getContext("2d");
-        ctx.fillStyle = "#232328"; ctx.fillRect(0, 0, S, S);
-        const side = Math.min(img.width, img.height);
-        const sx = (img.width - side) / 2, sy = (img.height - side) / 2;
-        ctx.drawImage(img, sx, sy, side, side, 0, 0, S, S);
-        resolve(c.toDataURL("image/jpeg", 0.85));
-      };
-      img.src = reader.result;
-    };
-    reader.readAsDataURL(file);
+/* Predictions: n predictions => x(1 + n/10). */
+const predMultOf = (n) => (10 + n) / 10;
+
+/* Dynamic opponent multiplier: average opponent Elo / 1000 */
+const opponentScaleOf = (ratings) =>
+  ratings.length
+    ? (ratings.reduce((sum, elo) => sum + elo, 0) / ratings.length) / 1000
+    : 0;
+
+/* Rank decay */
+const RANK_DECAY = 0.025;
+const RANK_MIN_MULT = 0.25;
+
+const rankIndexOf = (elo) =>
+  Math.min(Math.floor(Math.max(elo, 0) / 100), 29);
+
+/* ================= NEW ELO SYSTEM (Solos and Duos) =================
+   Winners (position 1, or the winning team in Duos):
+     gain = round( (opponents' Elo added together - your Elo) / number of opponents ) x WIN_MULT
+     (never below 0 before the minimum, and never below MIN_GAIN)
+   Losers:
+     look at the opponents who finished above you AND have LOWER Elo than you
+     (Duos: the winning team. Solos: players with a better position)
+     loss = (your Elo - their Elo) for each of them, added together, then ÷ LOSS_DIV
+     if nobody like that exists you lose MIN_LOSS. You can never go below 0 Elo.
+   Solos only: the points-gap multiplier for 1st/2nd (see pointsGapMultOf).
+   Everything else (first-win bonus, predictions, streaks, points, rank decay)
+   no longer changes Elo. They are still saved as stats.
+*/
+const WIN_MULT = 1.2;
+const LOSS_DIV = 2;
+const MIN_GAIN = 20;
+const MIN_LOSS = 20;
+
+// entries: [{ elo, pos, pts }]  elo = Elo BEFORE the game. Duos: pos 1 = won team, pos 2 = lost team.
+// Returns [{ change, why }] in the same order.
+function eloChanges(entries, mode, mult) {
+  const duo = mode === "duo";
+  return entries.map((r) => {
+    const won = r.pos === 1;
+    let change, why;
+
+    if (won) {
+      const opps = duo ? entries.filter(o => o.pos !== 1) : entries.filter(o => o !== r);
+      const sum = opps.reduce((s, o) => s + o.elo, 0);
+      const diff = Math.max(sum - r.elo, 0);
+      const half = opps.length ? Math.round(diff / opps.length) : 0;
+      change = Math.round(half * WIN_MULT * mult);
+      why = `opponents ${sum} - you ${r.elo} = ${diff} ÷ ${opps.length} = ${half} · ×${WIN_MULT}`;
+      if (change < MIN_GAIN) { change = MIN_GAIN; why += ` · minimum +${MIN_GAIN}`; }
+    } else {
+      const above = duo ? entries.filter(o => o.pos === 1) : entries.filter(o => o.pos < r.pos);
+      const lower = above.filter(o => o.elo < r.elo);
+      const sum = lower.reduce((s, o) => s + (r.elo - o.elo), 0);
+      let loss = Math.round(sum / LOSS_DIV * mult);
+      why = lower.length
+        ? `${lower.map(o => r.elo + "-" + o.elo).join(" + ")} = ${sum} · ÷${LOSS_DIV}`
+        : `no lower-Elo opponent above you`;
+      if (loss < MIN_LOSS) { loss = MIN_LOSS; why += ` · minimum -${MIN_LOSS}`; }
+      change = -loss;
+    }
+
+    if (!duo) {
+      const gapMult = pointsGapMultOf(entries, r);
+      if (gapMult !== 1) {
+        change = Math.round(change > 0 ? change * gapMult : change / gapMult);
+        why += ` · ${won ? "×" : "÷"}${gapMult.toFixed(2)} (points gap)`;
+      }
+    }
+
+    if (mult !== 1) why += ` · ×${mult} (manual)`;
+    if (change < 0) change = -Math.min(-change, r.elo) || 0;   // can't go below 0 Elo
+    return { change, why };
   });
 }
 
-function renderAvatarBox() {
-  const box = $("avatarBox");
-  if (!box) return;
+let eloMode = null;
+
+const viewOf = (p) => forMode(p, eloMode);
+const netOf = (p) =>
+  n0(viewOf(p).gross_elo_earned) - n0(viewOf(p).gross_elo_lost);
+const sgn = (x) => (x > 0 ? "+" : "") + x;
+
+const pointsMultOf = (pts) => 1 + pts / 1000;
+
+/* Solos points-gap multiplier.
+   Compare your points with the average points of everyone who finished BELOW you.
+   Gap = |your points - that average|, multiplier = 1 + gap / 100.
+   Example: 1st 90, others 60/40/20 -> avg 40 -> gap 50 -> x1.50.
+   Only 1st and 2nd place get it. 3rd and 4th place always get x1. */
+function pointsGapMultOf(entries, me) {
+  if (me.pos !== 1 && me.pos !== 2) return 1;   // only 1st and 2nd get this multiplier
+  const below = entries.filter(o => o.pos > me.pos);
+  if (!below.length) return 1;
+  const avg = below.reduce((s, o) => s + o.pts, 0) / below.length;
+  return 1 + Math.abs(me.pts - avg) / 100;
+}
+
+/* ---------- Opening ---------- */
+function openElo() {
+  $("eloBoard").classList.add("hidden");
+  $("eloBoard").innerHTML = "";
+  eloMode = null;
+  $("modeSolo").classList.remove("on");
+  $("modeDuo").classList.remove("on");
+  $("eloMsg").textContent = "Choose a gamemode.";
+  $("eloError").textContent = "";
+  $("eloSave").disabled = true;
+  $("eloModal").classList.remove("hidden");
+}
+
+$("eloCancel").onclick = () =>
+  $("eloModal").classList.add("hidden");
+
+function pickEloMode(m) {
+  const changed = eloMode !== m;
+  eloMode = m;
+
+  $("modeSolo").classList.toggle("on", m === "solo");
+  $("modeDuo").classList.toggle("on", m === "duo");
+
+  if (changed || $("eloBoard").classList.contains("hidden"))
+    buildEloBoard();
+  else
+    recalcElo();
+}
+
+$("modeSolo").onclick = () => pickEloMode("solo");
+$("modeDuo").onclick = () => pickEloMode("duo");
+
+/* ---------- Player slots ---------- */
+function makeSlot(i, duo) {
+  const s = document.createElement("div");
+  s.className = "slot";
+
+  s.innerHTML = `
+    <div class="field">
+      <label>ID</label>
+      <input id="e${i}_id" placeholder="Type an ID" autocomplete="off">
+    </div>
+    <div class="sh" id="e${i}_head"></div>
+    <div class="field">
+      <label>Perfect Predictions</label>
+      <input id="e${i}_perf" placeholder="0" inputmode="numeric" autocomplete="off">
+    </div>
+    <div class="field">
+      <label>Imperfect Predictions</label>
+      <input id="e${i}_imp" placeholder="0" inputmode="numeric" autocomplete="off">
+    </div>
+    ${duo ? "" : `
+      <div class="field">
+        <label>Points</label>
+        <input id="e${i}_pts" placeholder="0" inputmode="numeric" autocomplete="off">
+      </div>
+      <div class="field">
+        <label>Position</label>
+        <select id="e${i}_pos">
+          <option value="">Choose</option>
+          <option value="1">1</option>
+          <option value="2">2</option>
+          <option value="3">3</option>
+          <option value="4">4</option>
+        </select>
+      </div>
+    `}
+    <div class="calc">
+      <small>Calculated Elo</small>
+      <span id="e${i}_calc">—</span>
+      <small id="e${i}_why"></small>
+    </div>
+  `;
+
+  s.querySelectorAll("input,select").forEach(el => {
+    el.addEventListener("input", recalcElo);
+    el.addEventListener("change", recalcElo);
+  });
+
+  return s;
+}
+
+/* ---------- Duos teams ---------- */
+function makeTeam(t) {
+  const wrap = document.createElement("div");
+  wrap.className = "team " + (t === 0 ? "won" : "lost");
+
+  const title = document.createElement("div");
+  title.className = "team-title";
+  title.textContent =
+    t === 0 ? "Position 1 · Won" : "Position 2 · Lost";
+
+  wrap.append(title);
+
+  const slots = document.createElement("div");
+  slots.className = "slots";
+  slots.append(
+    makeSlot(t * 2, true),
+    makeSlot(t * 2 + 1, true)
+  );
+
+  wrap.append(slots);
+
+  const pts = document.createElement("div");
+  pts.className = "field team-pts";
+  pts.innerHTML = `
+    <label>Points (both players get this)</label>
+    <input id="t${t}_pts" placeholder="0" inputmode="numeric" autocomplete="off">
+  `;
+
+  pts.querySelector("input").addEventListener("input", recalcElo);
+  wrap.append(pts);
+
+  return wrap;
+}
+
+/* ---------- Build board ---------- */
+function buildEloBoard() {
+  const box = $("eloBoard");
   box.innerHTML = "";
-  if (avatarValue) {
-    const img = document.createElement("img"); img.src = avatarValue; img.alt = "";
-    box.append(img);
+
+  if (eloMode === "duo") {
+    const teams = document.createElement("div");
+    teams.className = "teams";
+    teams.append(makeTeam(0), makeTeam(1));
+    box.append(teams);
   } else {
-    const name = ($("f_display_name") && $("f_display_name").value.trim()) || "";
-    box.textContent = (name[0] || "?").toUpperCase();
-  }
-  const rm = $("removePfp");
-  if (rm) rm.disabled = !avatarValue;
-}
+    const slots = document.createElement("div");
+    slots.className = "slots";
 
-/* ---------- Badges (same spot as on the profile) ---------- */
-// Elo rank + chosen badges as chips, each badge with a small x, then a "+ Badge" button
-function removableChip(k) {
-  const w = document.createElement("span"); w.className = "edchip";
-  w.innerHTML = chipHtml(k);
-  const x = document.createElement("button");
-  x.type = "button"; x.className = "xbtn"; x.textContent = "×";
-  x.setAttribute("aria-label", "Remove " + BADGE_BY_KEY[k].name);
-  x.onclick = (e) => {
-    e.stopPropagation();
-    selectedBadges = selectedBadges.filter(b => b !== k);
-    renderChips(); renderTray();
-  };
-  w.append(x);
-  return w;
-}
+    for (let i = 0; i < 4; i++)
+      slots.append(makeSlot(i, false));
 
-function seasonalBox(body) {
-  const d = document.createElement("details");
-  d.className = "seasonal";
-  d.open = seasonalOpen;
-  d.addEventListener("toggle", () => { seasonalOpen = d.open; });
-  const s = document.createElement("summary");
-  s.textContent = "Seasonal Badges";
-  d.append(s, body);
-  return d;
-}
-
-function renderChips() {
-  const box = $("chipsBox");
-  if (!box) return;
-  box.innerHTML = "";
-
-  const live = {
-    gross_elo_earned: n0($("f_gross_elo_earned").value),
-    gross_elo_lost: n0($("f_gross_elo_lost").value),
-  };
-  const rank = document.createElement("span");
-  rank.innerHTML = rankChipHtml(live, editMode);
-  box.append(rank.firstChild);
-
-  for (const k of mainBadges(selectedBadges)) box.append(removableChip(k));
-
-  const add = document.createElement("button");
-  add.type = "button"; add.className = "add-badge";
-  add.textContent = pickerOpen ? "Close" : "+ Badge";
-  add.onclick = () => { pickerOpen = !pickerOpen; renderChips(); renderTray(); };
-  box.append(add);
-
-  const sp = selectedId === null ? null : players.find(x => x.id === selectedId);
-  const body = document.createElement("div"); body.className = "seasonal-body";
-  for (const k of manualSeasonal(selectedBadges)) body.append(removableChip(k));
-  for (const it of autoSeasonal(sp)) {
-    const s = document.createElement("span");
-    s.innerHTML = seasonChipHtml(it);
-    body.append(s.firstChild);
-  }
-  box.append(seasonalBox(body));
-}
-
-function renderTray() {
-  const wrap = $("badgeTray");
-  if (!wrap) return;
-  wrap.innerHTML = "";
-  wrap.classList.toggle("hidden", !pickerOpen);
-  if (!pickerOpen) return;
-
-  const makePick = (b) => {
-    const on = selectedBadges.includes(b.key);
-    const pick = document.createElement("div");
-    pick.className = "pick" + (on ? " on" : "");
-    pick.innerHTML = iconSvg(b.key);
-    const nm = document.createElement("span"); nm.textContent = b.name;
-    pick.append(nm);
-    pick.style.cursor = "pointer";
-    pick.onclick = () => {
-      selectedBadges = on
-        ? selectedBadges.filter(k => k !== b.key)
-        : sortBadges([...selectedBadges, b.key]);
-      renderChips(); renderTray();
-    };
-    return pick;
-  };
-
-  const tray = document.createElement("div"); tray.className = "badge-tray";
-  for (const b of BADGES) tray.append(makePick(b));
-  wrap.append(tray);
-
-  const sp = selectedId === null ? null : players.find(x => x.id === selectedId);
-  const sBody = document.createElement("div"); sBody.className = "badge-tray";
-  for (const b of SEASONAL_MANUAL) sBody.append(makePick(b));
-  for (const it of autoSeasonal(sp)) {
-    const pick = document.createElement("div");
-    pick.className = "pick on";
-    pick.style.cursor = "default";
-    pick.innerHTML = `<span class="bsq bsq-preseason"><svg class="bicon" viewBox="0 0 24 24"><use href="#b-preseason"/></svg></span>`;
-    const nm = document.createElement("span"); nm.textContent = it.name + " (automatic)";
-    pick.append(nm);
-    sBody.append(pick);
-  }
-  wrap.append(seasonalBox(sBody));
-
-  const note = document.createElement("div"); note.className = "note";
-  note.textContent = "Click a badge to add or remove it. Elo rank badges (Bronze to Obsidian) and the yearly Generation badges from Second Generation on are automatic.";
-  wrap.append(note);
-}
-
-/* ---------- Player chooser (small oval, display names only) ---------- */
-function renderPlayerPicker() {
-  const wrap = $("playerPick");
-  if (!wrap) return;
-  wrap.innerHTML = "";
-
-  const cur = selectedId === null ? null : players.find(x => x.id === selectedId);
-  const btn = document.createElement("button");
-  btn.type = "button"; btn.className = "pill-btn";
-  btn.textContent = !chosen ? "Choose a player" : cur ? cur.display_name : "None (new profile)";
-  btn.onclick = (e) => { e.stopPropagation(); ddOpen = !ddOpen; renderPlayerPicker(); };
-  wrap.append(btn);
-
-  if (!ddOpen) return;
-
-  const list = document.createElement("div"); list.className = "pill-list";
-  const none = document.createElement("button");
-  none.type = "button"; none.className = "pill new"; none.textContent = "None";
-  none.onclick = () => selectPlayer(null);
-  list.append(none);
-  for (const p of players) {
-    const it = document.createElement("button");
-    it.type = "button"; it.className = "pill" + (p.id === selectedId ? " on" : "");
-    it.textContent = p.display_name;
-    it.onclick = () => selectPlayer(p.id);
-    list.append(it);
-  }
-  wrap.append(list);
-}
-
-// Close the list when you click anywhere else
-document.addEventListener("click", (e) => {
-  if (ddOpen && !e.target.closest("#playerPick")) { ddOpen = false; renderPlayerPicker(); }
-});
-
-/* ---------- Building the editor (laid out like a profile) ---------- */
-function buildEditor() {
-  const ed = document.createElement("div");
-  ed.id = "editor"; ed.className = "hidden";
-
-  // Reset / Delete
-  const acts = document.createElement("div"); acts.className = "ed-actions";
-  const resetBtn = document.createElement("button");
-  resetBtn.type = "button"; resetBtn.className = "btn secondary"; resetBtn.id = "resetBtn";
-  resetBtn.onclick = resetPlayer;
-  const delBtn = document.createElement("button");
-  delBtn.type = "button"; delBtn.className = "btn danger"; delBtn.id = "deleteBtn";
-  delBtn.textContent = "Delete";
-  delBtn.onclick = deletePlayer;
-  acts.append(resetBtn, delBtn);
-  ed.append(acts);
-
-  // Head: picture on the left (with Upload / Remove), info on the right
-  const head = document.createElement("div"); head.className = "p-head big ed-head";
-
-  const left = document.createElement("div"); left.className = "ed-av";
-  const avBox = document.createElement("div"); avBox.className = "avatar"; avBox.id = "avatarBox";
-  const file = document.createElement("input");
-  file.type = "file"; file.accept = "image/*"; file.hidden = true;
-  file.onchange = async () => {
-    const f = file.files && file.files[0];
-    file.value = "";
-    if (!f) return;
-    try { avatarValue = await processImage(f); $("formError").textContent = ""; }
-    catch (err) { $("formError").textContent = err.message; }
-    renderAvatarBox();
-  };
-  const up = document.createElement("button");
-  up.type = "button"; up.className = "btn secondary"; up.textContent = "Upload PFP";
-  up.onclick = () => file.click();
-  const rm = document.createElement("button");
-  rm.type = "button"; rm.className = "btn secondary"; rm.id = "removePfp"; rm.textContent = "Remove PFP";
-  rm.onclick = () => { avatarValue = ""; renderAvatarBox(); };
-  const btns = document.createElement("div"); btns.className = "ed-avbtns";
-  btns.append(up, rm);
-  left.append(avBox, btns, file);
-
-  const info = document.createElement("div"); info.className = "p-info";
-  const dn = document.createElement("input");
-  dn.id = "f_display_name"; dn.className = "ed-name"; dn.placeholder = "Display name";
-  dn.autocomplete = "off";
-  dn.addEventListener("input", () => { if (!avatarValue) renderAvatarBox(); validate(); });
-
-  const row = document.createElement("div"); row.className = "ed-row";
-  const at = document.createElement("span"); at.textContent = "@";
-  const un = document.createElement("input");
-  un.id = "f_username"; un.placeholder = "username"; un.autocomplete = "off";
-  un.addEventListener("input", validate);
-  const hash = document.createElement("span"); hash.textContent = "#";
-  const idi = document.createElement("input");
-  idi.id = "f_id"; idi.placeholder = "ID"; idi.autocomplete = "off"; idi.className = "ed-id";
-  idi.addEventListener("input", validate);
-  row.append(at, un, hash, idi);
-
-  const chips = document.createElement("div"); chips.className = "chips"; chips.id = "chipsBox";
-  info.append(dn, row, chips);
-  head.append(left, info);
-  ed.append(head);
-
-  const tray = document.createElement("div"); tray.id = "badgeTray"; tray.className = "hidden";
-  ed.append(tray);
-
-  // About Me
-  const about = document.createElement("div"); about.className = "about";
-  const at2 = document.createElement("div"); at2.className = "about-title"; at2.textContent = "About Me";
-  const ta = document.createElement("textarea");
-  ta.id = "f_about"; ta.rows = 3; ta.maxLength = 300;
-  ta.placeholder = "Write something about this player (optional)";
-  ta.addEventListener("input", validate);
-  about.append(at2, ta);
-  ed.append(about);
-
-  // Category tags + editable numbers
-  const tabs = document.createElement("div"); tabs.className = "tabs"; tabs.id = "edTabs";
-  const grids = document.createElement("div"); grids.id = "edGrids";
-  for (const [name, items] of Object.entries(NUM_SECTIONS)) {
-    const t = document.createElement("button");
-    t.type = "button"; t.className = "tab"; t.dataset.tab = name; t.textContent = name;
-    t.onclick = () => { activeTab = activeTab === name ? null : name; showTab(); };
-    tabs.append(t);
-
-    const grid = document.createElement("div");
-    grid.className = "stat-grid hidden"; grid.dataset.tab = name;
-    for (const [key, label] of items) {
-      const box = document.createElement("div"); box.className = "stat-box";
-      const l = document.createElement("div"); l.className = "stat-label"; l.textContent = label;
-      const inp = document.createElement("input");
-      inp.id = "f_" + key; inp.autocomplete = "off"; inp.inputMode = "numeric"; inp.placeholder = "0";
-      inp.addEventListener("input", validate);
-      box.append(l, inp); grid.append(box);
-    }
-    grids.append(grid);
-  }
-  const modeBar = document.createElement("div"); modeBar.className = "mode-bar";
-  const modeSeg = document.createElement("div"); modeSeg.className = "seg"; modeSeg.id = "editSeg";
-  modeBar.append(modeSeg);
-  ed.append(modeBar, tabs, grids);
-
-  const calc = document.createElement("div"); calc.className = "note";
-  calc.textContent = "Games Played, Current Elo, Net Elo, ratios and percentages are worked out automatically from these numbers.";
-  ed.append(calc);
-
-  const gh = document.createElement("div"); gh.id = "gameHistory"; gh.className = "about";
-  ed.append(gh);
-
-  return ed;
-}
-
-function showTab() {
-  document.querySelectorAll("#edTabs .tab").forEach(t => t.classList.toggle("on", t.dataset.tab === activeTab));
-  document.querySelectorAll("#edGrids .stat-grid").forEach(g => g.classList.toggle("hidden", g.dataset.tab !== activeTab));
-}
-
-/* ---------- Gamemode tabs (Solos | Duos | Trios) for the number boxes ---------- */
-// The number boxes show one gamemode at a time. What was typed for the other gamemode is kept in statDraft.
-function syncDraft() {                 // boxes -> draft
-  for (const k of NUM_KEYS) statDraft[editMode][k] = $("f_" + k).value;
-}
-function fillStatInputs() {            // draft -> boxes
-  for (const k of NUM_KEYS) $("f_" + k).value = statDraft[editMode][k] ?? "0";
-}
-function renderEditSeg() { buildModeSeg($("editSeg"), editMode, switchEditMode); }
-function updateResetLabel() {
-  $("resetBtn").textContent = selectedId === null ? "Clear form" : "Reset " + modeLabel(editMode) + " stats";
-}
-function switchEditMode(m) {
-  if (m === editMode) return;
-  syncDraft();
-  editMode = m;
-  fillStatInputs();
-  renderEditSeg();
-  updateResetLabel();
-  validate();
-  renderGameHistory();
-}
-
-/* ---------- Opening the popup ---------- */
-function openForm() {
-  chosen = false; selectedId = null; ddOpen = false; pickerOpen = false;
-  avatarValue = ""; selectedBadges = []; activeTab = null;
-  editMode = "solo"; statDraft = { solo: {}, duo: {} };
-
-  const box = $("formFields");
-  box.innerHTML = "";
-  const pp = document.createElement("div"); pp.className = "field"; pp.id = "playerPick";
-  box.append(pp);
-  box.append(buildEditor());
-  renderEditSeg();
-  renderPlayerPicker();
-
-  $("formError").textContent = "";
-  $("formNote").textContent = "Pick a player to edit, or None to create a new profile.";
-  $("saveBtn").disabled = true;
-  $("infoModal").classList.remove("hidden");
-}
-$("infoCancel").onclick = () => { ddOpen = false; $("infoModal").classList.add("hidden"); };
-
-// Fills every box with a player's saved info (null = empty form for a new profile)
-function loadInto(p) {
-  $("f_display_name").value = p ? p.display_name || "" : "";
-  $("f_username").value = p ? p.username || "" : "";
-  $("f_id").value = p ? p.id : "";
-  $("f_about").value = p ? p.about || "" : "";
-  for (const m of ["solo", "duo"])
-    for (const k of NUM_KEYS) statDraft[m][k] = String(p ? n0(p[statKey(m, k)]) : 0);
-  fillStatInputs();
-  avatarValue = p ? p.avatar_url || "" : "";
-  selectedBadges = p ? sortBadges(p.badges) : [];
-  pickerOpen = false; activeTab = null;
-  renderAvatarBox(); renderChips(); renderTray(); showTab();
-}
-
-function selectPlayer(id) {
-  chosen = true; selectedId = id; ddOpen = false;
-  const p = id === null ? null : players.find(x => x.id === id);
-  loadInto(p);
-  renderPlayerPicker();
-  $("editor").classList.remove("hidden");
-  updateResetLabel();
-  $("deleteBtn").classList.toggle("hidden", id === null);
-  $("formError").textContent = "";
-  validate();
-  renderGameHistory();
-}
-
-/* ---------- Reset and Delete ---------- */
-async function resetPlayer() {
-  if (selectedId === null) { loadInto(null); validate(); return; }
-  const p = players.find(x => x.id === selectedId);
-  if (!p) return;
-  const label = modeLabel(editMode);
-  if (!confirm(`Reset all ${label} stats for ${p.display_name} (${tagFor(p)}) to 0? Anything you typed but did not save is lost.`)) return;
-
-  // Solos use the original function, Duos use the new one (see the SQL file)
-  const fn = editMode === "duo" ? "reset_player_duo" : "reset_player";
-  const { error } = await db.rpc(fn, { p_password: adminPassword, p_id: selectedId });
-  if (error) { $("formError").textContent = "Reset failed: " + error.message; return; }
-  await db.rpc("set_loss_streaks", { p_password: adminPassword, p_rows: [{ player_id: selectedId, mode: editMode, game_loss_streak: 0, game_best_loss_streak: 0 }] });
-  await loadPlayers();
-  await logHistory([selectedId], [editMode], "admin");
-  selectPlayer(selectedId);
-  $("formNote").textContent = label + " stats reset to 0.";
-}
-
-async function deletePlayer() {
-  const p = players.find(x => x.id === selectedId);
-  if (!p) return;
-  if (!confirm(`Delete ${p.display_name} (${tagFor(p)}) for good? This can't be undone.`)) return;
-
-  $("deleteBtn").disabled = true;
-  const { error } = await db.rpc("delete_player", { p_password: adminPassword, p_id: selectedId });
-  $("deleteBtn").disabled = false;
-  if (error) { $("formError").textContent = "Delete failed: " + error.message; return; }
-  $("infoModal").classList.add("hidden");
-  await loadPlayers();
-}
-
-/* ---------- Checking the form ---------- */
-function validate() {
-  if (!chosen) { $("saveBtn").disabled = true; return; }
-  let ok = true;
-
-  for (const k of ["display_name", "username", "id"]) {
-    if ($("f_" + k).value.trim() === "") ok = false;
+    box.append(slots);
   }
 
-  // Check the numbers of BOTH gamemodes (the boxes only show one of them)
-  syncDraft();
-  let badOther = "";
-  for (const m of ["solo", "duo"]) {
-    for (const k of NUM_KEYS) {
-      const good = /^(\d{1,9})?$/.test(statDraft[m][k].trim());
-      if (m === editMode) $("f_" + k).classList.toggle("invalid", !good);
-      if (!good) { ok = false; if (m !== editMode) badOther = m; }
-    }
+  const m = document.createElement("div");
+  m.className = "mult-row";
+  m.innerHTML = `
+    <label>Elo Multiplier</label>
+    <input id="e_mult" placeholder="e.g. 2 (optional)" autocomplete="off">
+  `;
+
+  m.querySelector("input").addEventListener("input", recalcElo);
+  box.append(m);
+
+  box.classList.remove("hidden");
+  recalcElo();
+}
+
+/* ---------- Player information ---------- */
+function renderSlotHead(i, id, p) {
+  const h = $(`e${i}_head`);
+  h.innerHTML = "";
+
+  if (id === "") return;
+
+  if (!p) {
+    const t = document.createElement("div");
+    t.className = "su bad";
+    t.textContent = "No player with that ID";
+    h.append(t);
+    return;
   }
 
-  // The ID can't belong to somebody else
-  const id = $("f_id").value.trim();
-  const clash = id !== "" && id !== selectedId && players.some(p => p.id === id);
-  $("f_id").classList.toggle("invalid", clash);
-  $("formError").textContent = clash
-    ? "That ID is already used by another player."
-    : badOther ? `Some ${modeLabel(badOther)} numbers are not valid. Open the ${modeLabel(badOther)} tab to fix them.` : "";
-  if (clash) ok = false;
+  const info = document.createElement("div");
 
-  renderChips();   // keeps the Elo rank chip in step with the Elo numbers
+  const nm = document.createElement("div");
+  nm.className = "sn";
+  nm.textContent = p.display_name;
 
-  $("formNote").textContent = selectedId === null
-    ? "New profile: it will be created when you press Save."
-    : "Editing an existing player: what you type replaces the saved value. Blank numbers count as 0.";
-  $("saveBtn").disabled = !ok;
+  const us = document.createElement("div");
+  us.className = "su";
+  us.textContent = tagFor(p);
+
+  const el = document.createElement("div");
+  el.className = "su";
+  el.textContent = "Current Elo: " + fmt(Math.max(netOf(p), 0));
+
+  info.append(nm, us, el);
+  h.append(makeAvatar(p), info);
+}
+
+/* ---------- Elo calculation ---------- */
+let eloResult = null;
+
+function recalcElo() {
+  if (eloMode === "duo") return recalcDuo();
+
+  const rows = [];
+
+  for (let i = 0; i < 4; i++) {
+    const id = $(`e${i}_id`).value.trim();
+    const p = id === "" ? null : players.find(x => x.id === id);
+
+    renderSlotHead(i, id, p);
+
+    rows.push({
+      i,
+      id,
+      p,
+      perfV: $(`e${i}_perf`).value.trim(),
+      impV: $(`e${i}_imp`).value.trim(),
+      ptsV: $(`e${i}_pts`).value.trim(),
+      posV: $(`e${i}_pos`).value
+    });
+  }
+
+  const multV = $("e_mult").value.trim();
+  const mult = multV === "" ? 1 : parseFloat(multV);
+  const filled = rows.filter(r => r.id !== "");
+
+  let problem = "";
+
+  if (!(multV === "" || (/^\d+(\.\d+)?$/.test(multV) && mult > 0)))
+    problem = "Elo Multiplier must be a number above 0.";
+  else if (filled.length < 2)
+    problem = "Fill in at least 2 players.";
+  else if (filled.some(r => !r.p))
+    problem = "One of the IDs doesn't match a player.";
+  else if (new Set(filled.map(r => r.id)).size !== filled.length)
+    problem = "Each player can only be used once.";
+  else if (filled.some(r =>
+    !/^\d{0,9}$/.test(r.perfV) ||
+    !/^\d{0,9}$/.test(r.impV)))
+    problem = "Perfect and Imperfect Predictions must be plain numbers.";
+  else if (filled.some(r => !/^\d{0,9}$/.test(r.ptsV)))
+    problem = "Points must be a plain number (like 90).";
+  else if (filled.some(r => r.posV === ""))
+    problem = "Choose a position for every player.";
+  else if (new Set(filled.map(r => r.posV)).size !== filled.length)
+    problem = "Each player can only be used once.";
+
+  for (const r of rows) {
+    $(`e${r.i}_calc`).textContent = "—";
+    $(`e${r.i}_why`).textContent = "";
+  }
+
+  eloResult = null;
+  $("eloError").textContent = "";
+
+  if (problem) {
+    $("eloMsg").textContent = problem;
+    $("eloSave").disabled = true;
+    return;
+  }
+
+  for (const r of filled) {
+    r.elo = Math.max(netOf(r.p), 0);
+    r.pos = Number(r.posV);
+  }
+
+  const results = eloChanges(
+    filled.map(r => ({ elo: r.elo, pos: r.pos, pts: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10) })),
+    "solo", mult);
+
+  filled.forEach((r, i) => {
+    r.change = results[i].change;
+    $(`e${r.i}_calc`).textContent = r.change > 0 ? "+" + r.change : r.change === 0 ? "+0" : String(r.change);
+    $(`e${r.i}_why`).textContent = results[i].why;
+  });
+
+  eloResult = filled.map(r => ({
+    id: r.id,
+    position: r.pos,
+    perfect: r.perfV === "" ? 0 : parseInt(r.perfV, 10),
+    imperfect: r.impV === "" ? 0 : parseInt(r.impV, 10),
+    points: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10),
+    change: r.change
+  }));
+
+  $("eloMsg").textContent =
+    "Check the Calculated Elo of each player, then press Save.";
+
+  $("eloSave").disabled = false;
+}
+
+/* ---------- Duos calculation ---------- */
+function recalcDuo() {
+  const rows = [];
+
+  for (let i = 0; i < 4; i++) {
+    const id = $(`e${i}_id`).value.trim();
+    const p = id === "" ? null : players.find(x => x.id === id);
+
+    renderSlotHead(i, id, p);
+
+    const team = i < 2 ? 0 : 1;
+
+    rows.push({
+      i,
+      team,
+      pos: team === 0 ? 1 : 2,
+      id,
+      p,
+      perfV: $(`e${i}_perf`).value.trim(),
+      impV: $(`e${i}_imp`).value.trim(),
+      ptsV: $(`t${team}_pts`).value.trim()
+    });
+  }
+
+  const multV = $("e_mult").value.trim();
+  const mult = multV === "" ? 1 : parseFloat(multV);
+
+  let problem = "";
+
+  if (!(multV === "" || (/^\d+(\.\d+)?$/.test(multV) && mult > 0)))
+    problem = "Elo Multiplier must be a number above 0.";
+  else if (rows.some(r => r.id === ""))
+    problem = "Fill in both players of each team.";
+  else if (rows.some(r => !r.p))
+    problem = "One of the IDs doesn't match a player.";
+  else if (new Set(rows.map(r => r.id)).size !== rows.length)
+    problem = "Each player can only be used once.";
+  else if (rows.some(r =>
+    !/^\d{0,9}$/.test(r.perfV) ||
+    !/^\d{0,9}$/.test(r.impV)))
+    problem = "Perfect and Imperfect Predictions must be plain numbers.";
+  else if (rows.some(r => !/^\d{0,9}$/.test(r.ptsV)))
+    problem = "Points must be a plain number (like 90).";
+
+  for (const r of rows) {
+    $(`e${r.i}_calc`).textContent = "—";
+    $(`e${r.i}_why`).textContent = "";
+  }
+
+  eloResult = null;
+  $("eloError").textContent = "";
+
+  if (problem) {
+    $("eloMsg").textContent = problem;
+    $("eloSave").disabled = true;
+    return;
+  }
+
+  for (const r of rows)
+    r.elo = Math.max(netOf(r.p), 0);
+
+  const results = eloChanges(rows.map(r => ({ elo: r.elo, pos: r.pos })), "duo", mult);
+
+  rows.forEach((r, i) => {
+    r.change = results[i].change;
+    $(`e${r.i}_calc`).textContent = r.change > 0 ? "+" + r.change : r.change === 0 ? "+0" : String(r.change);
+    $(`e${r.i}_why`).textContent = results[i].why;
+  });
+
+  eloResult = rows.map(r => ({
+    id: r.id,
+    position: r.pos,
+    perfect: r.perfV === "" ? 0 : parseInt(r.perfV, 10),
+    imperfect: r.impV === "" ? 0 : parseInt(r.impV, 10),
+    points: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10),
+    change: r.change
+  }));
+
+  $("eloMsg").textContent =
+    "Check the Calculated Elo of each player, then press Save.";
+
+  $("eloSave").disabled = false;
 }
 
 /* ---------- Save ---------- */
-$("saveBtn").onclick = async () => {
-  syncDraft();
-  const v = (k) => $("f_" + k).value.trim();
-  const draftNum = (m, k) => { const s = statDraft[m][k].trim(); return s === "" ? 0 : parseInt(s, 10); };
+$("eloSave").onclick = async () => {
+  if (!eloResult) return;
 
-  const data = {
-    id: v("id"),
-    display_name: v("display_name"),
-    username: v("username"),
-    about: $("f_about").value.trim(),
-    avatar_url: avatarValue,
-    badges: sortBadges(selectedBadges),
-  };
-  for (const k of NUM_KEYS) data[k] = draftNum("solo", k);   // Solos numbers go with the profile, as before
+  $("eloSave").disabled = true;
 
-  const duoData = {};
-  for (const k of NUM_KEYS) duoData[k] = draftNum("duo", k);
+  const ghIds = eloResult.map(r => r.id);
+  const ghBefore = ghSnapshot(ghIds, eloMode);
+  const ghGame = ghNewId();
+  const ghMultV = $("e_mult") ? parseFloat($("e_mult").value.trim()) : 1;
+  const ghMeta = {};
+  for (const r of eloResult)
+    ghMeta[r.id] = { position: r.position, perfect: r.perfect, imperfect: r.imperfect, points: r.points, mult: ghMultV > 0 ? ghMultV : 1 };
 
-  const lossRows = ["solo", "duo"].map(m => ({
-    player_id: data.id,
-    mode: m,
-    game_loss_streak: draftNum(m, "game_loss_streak"),
-    game_best_loss_streak: draftNum(m, "game_best_loss_streak"),
-  }));
-  for (const k of LOSS_KEYS) { delete data[k]; delete duoData[k]; }
+  const { error } = await db.rpc(
+    eloMode === "duo"
+      ? "apply_elo_game_duo"
+      : "apply_elo_game",
+    {
+      p_password: adminPassword,
+      p_data: eloResult
+    }
+  );
 
-  $("saveBtn").disabled = true;
-
-  // 1) profile + Solos numbers (original function)
-  const { error } = await db.rpc("admin_save_player", {
-    p_password: adminPassword,
-    p_old_id: selectedId,
-    p_data: data,
-  });
-  if (error) { $("formError").textContent = "Save failed: " + error.message; $("saveBtn").disabled = false; return; }
-  selectedId = data.id;   // the player exists now (and the ID may have changed)
-
-  // 2) Duos numbers (new function)
-  const duo = await db.rpc("admin_save_duo_stats", {
-    p_password: adminPassword,
-    p_id: data.id,
-    p_data: duoData,
-  });
-  if (duo.error) {
-    await loadPlayers();
-    $("formError").textContent = "Profile and Solos saved, but Duos failed: " + duo.error.message;
-    $("saveBtn").disabled = false;
+  if (error) {
+    $("eloError").textContent = "Save failed: " + error.message;
+    $("eloSave").disabled = false;
     return;
   }
 
-  const ls = await db.rpc("set_loss_streaks", { p_password: adminPassword, p_rows: lossRows });
-  if (ls.error) {
-    await loadPlayers();
-    $("formError").textContent = "Saved, but the loss streaks failed: " + ls.error.message;
-    $("saveBtn").disabled = false;
-    return;
-  }
-
-  $("infoModal").classList.add("hidden");
+  $("eloModal").classList.add("hidden");
   await loadPlayers();
-  await logHistory([data.id], ["solo", "duo"], "admin");
+
+  const lossRows = [];
+  for (const id of ghIds) {
+    const p = players.find(x => x.id === id);
+    const b = ghBefore[id];
+    if (!p || !b) continue;
+    const lost = n0(forMode(p, eloMode).games_lost) > n0(b.games_lost);
+    const cur = lost ? n0(b.game_loss_streak) + 1 : 0;
+    lossRows.push({ player_id: id, mode: eloMode, game_loss_streak: cur, game_best_loss_streak: Math.max(n0(b.game_best_loss_streak), cur) });
+  }
+  const ls = await db.rpc("set_loss_streaks", { p_password: adminPassword, p_rows: lossRows });
+  if (ls.error) alert("Game saved, but the loss streaks could not be saved: " + ls.error.message);
+  await loadPlayers();
+
+  await logHistory(ghIds, [eloMode], "game", { gameId: ghGame, before: ghBefore, meta: ghMeta });
 };
