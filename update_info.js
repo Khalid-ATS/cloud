@@ -6,6 +6,8 @@ const NUM_SECTIONS = {
     ["games_lost", "Games Lost"],
     ["game_streak", "Current Game Win Streak"],
     ["game_best_streak", "Highest Game Win Streak"],
+    ["game_loss_streak", "Current Game Loss Streak"],
+    ["game_best_loss_streak", "Highest Game Loss Streak"],
   ],
   Predictions: [
     ["perfect_predictions", "Perfect Predictions"],
@@ -419,6 +421,7 @@ async function resetPlayer() {
   const fn = editMode === "duo" ? "reset_player_duo" : "reset_player";
   const { error } = await db.rpc(fn, { p_password: adminPassword, p_id: selectedId });
   if (error) { $("formError").textContent = "Reset failed: " + error.message; return; }
+  await db.rpc("set_loss_streaks", { p_password: adminPassword, p_rows: [{ player_id: selectedId, mode: editMode, game_loss_streak: 0, game_best_loss_streak: 0 }] });
   await loadPlayers();
   await logHistory([selectedId], [editMode], "admin");
   selectPlayer(selectedId);
@@ -494,6 +497,14 @@ $("saveBtn").onclick = async () => {
   const duoData = {};
   for (const k of NUM_KEYS) duoData[k] = draftNum("duo", k);
 
+  const lossRows = ["solo", "duo"].map(m => ({
+    player_id: data.id,
+    mode: m,
+    game_loss_streak: draftNum(m, "game_loss_streak"),
+    game_best_loss_streak: draftNum(m, "game_best_loss_streak"),
+  }));
+  for (const k of LOSS_KEYS) { delete data[k]; delete duoData[k]; }
+
   $("saveBtn").disabled = true;
 
   // 1) profile + Solos numbers (original function)
@@ -514,6 +525,14 @@ $("saveBtn").onclick = async () => {
   if (duo.error) {
     await loadPlayers();
     $("formError").textContent = "Profile and Solos saved, but Duos failed: " + duo.error.message;
+    $("saveBtn").disabled = false;
+    return;
+  }
+
+  const ls = await db.rpc("set_loss_streaks", { p_password: adminPassword, p_rows: lossRows });
+  if (ls.error) {
+    await loadPlayers();
+    $("formError").textContent = "Saved, but the loss streaks failed: " + ls.error.message;
     $("saveBtn").disabled = false;
     return;
   }
