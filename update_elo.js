@@ -680,6 +680,10 @@ $("eloSave").onclick = async () => {
   const ghIds = eloResult.map(r => r.id);
   const ghBefore = ghSnapshot(ghIds, eloMode);
   const ghGame = ghNewId();
+  const ghMultV = $("e_mult") ? parseFloat($("e_mult").value.trim()) : 1;
+  const ghMeta = {};
+  for (const r of eloResult)
+    ghMeta[r.id] = { position: r.position, perfect: r.perfect, imperfect: r.imperfect, points: r.points, mult: ghMultV > 0 ? ghMultV : 1 };
 
   const { error } = await db.rpc(
     eloMode === "duo"
@@ -713,5 +717,5 @@ $("eloSave").onclick = async () => {
   if (ls.error) alert("Game saved, but the loss streaks could not be saved: " + ls.error.message);
   await loadPlayers();
 
-  await logHistory(ghIds, [eloMode], "game", { gameId: ghGame, before: ghBefore });
+  await logHistory(ghIds, [eloMode], "game", { gameId: ghGame, before: ghBefore, meta: ghMeta });
 };
