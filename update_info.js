@@ -79,7 +79,7 @@ function renderAvatarBox() {
 // Elo rank + chosen badges as chips, each badge with a small x, then a "+ Badge" button
 function removableChip(k) {
   const w = document.createElement("span"); w.className = "edchip";
-  w.innerHTML = chipHtml(k, true);
+  w.innerHTML = chipHtml(k);
   const x = document.createElement("button");
   x.type = "button"; x.className = "xbtn"; x.textContent = "×";
   x.setAttribute("aria-label", "Remove " + BADGE_BY_KEY[k].name);
