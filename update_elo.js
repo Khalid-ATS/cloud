@@ -683,6 +683,10 @@ $("eloSave").onclick = async () => {
 
   $("eloSave").disabled = true;
 
+  const ghIds = eloResult.map(r => r.id);
+  const ghBefore = ghSnapshot(ghIds, eloMode);
+  const ghGame = ghNewId();
+
   const { error } = await db.rpc(
     eloMode === "duo"
       ? "apply_elo_game_duo"
@@ -701,5 +705,5 @@ $("eloSave").onclick = async () => {
 
   $("eloModal").classList.add("hidden");
   await loadPlayers();
-  await logHistory(eloResult.map(r => r.id), [eloMode], "game");
+  await logHistory(ghIds, [eloMode], "game", { gameId: ghGame, before: ghBefore });
 };
