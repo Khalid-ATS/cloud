@@ -1,13 +1,12 @@
 /* ---------- Badges you assign by hand ---------- */
 // To change what the info box says, edit the "desc" text here.
 const BADGES = [
-  { key: "champion", name: "Cloud Champion", desc: "Awarded to the World Champion" },
-  { key: "anomaly", name: "Anomaly", desc: "A Cloud Player unlike any other" },
+  { key: "heart", name: "Moderator", desc: "Supervises games and tournaments" },
+  { key: "veteran", name: "Veteran", desc: "Loyal Cloud Player" },
+  { key: "champion", name: "CLCS 2027 Champion", desc: "Awarded to the World Champion" },
   { key: "star", name: "Grandmaster", desc: "Awarded to any Cloud Prodigy" },
   { key: "fire", name: "Streak Master", desc: "Very High Streak" },
   { key: "upper", name: "Upper Class", desc: "Cloud Upper Class" },
-  { key: "veteran", name: "Veteran", desc: "Loyal Cloud Player" },
-  { key: "heart", name: "Moderator", desc: "Supervises games and tournaments" },
 ];
 
 // Seasonal badges you give by hand (shown inside "Seasonal Badges")
@@ -37,12 +36,6 @@ const SPRITE = `
     </linearGradient>
     <linearGradient id="gUpper" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#7fe3ec"/><stop offset=".5" stop-color="#27b0c4"/><stop offset="1" stop-color="#0e7587"/>
-    </linearGradient>
-    <linearGradient id="gCoin" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#ffe26b"/><stop offset=".55" stop-color="#f5b400"/><stop offset="1" stop-color="#c88400"/>
-    </linearGradient>
-    <linearGradient id="gCoinDark" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#d99a00"/><stop offset="1" stop-color="#a86f00"/>
     </linearGradient>
     <linearGradient id="gCloud" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfd6e4"/>
@@ -88,13 +81,6 @@ const SPRITE = `
     <ellipse cx="7.3" cy="7.6" rx="2.3" ry="1.3" transform="rotate(-35 7.3 7.6)" fill="#fff" opacity=".4"/>
   </symbol>
 
-  <symbol id="b-anomaly" viewBox="0 0 24 24">
-    <circle cx="12" cy="12" r="10" fill="url(#gCoin)" stroke="#a86f00" stroke-width="1"/>
-    <circle cx="12" cy="12" r="7.7" fill="none" stroke="#b97f00" stroke-width=".7" opacity=".85"/>
-    <path transform="translate(6.3 6.9) scale(.5)" d="M6.5 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.4 8.9a5 5 0 0 1 .1 10.1H6.5z" fill="#ffe9a0"/>
-    <path transform="translate(5.9 6.5) scale(.5)" d="M6.5 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.4 8.9a5 5 0 0 1 .1 10.1H6.5z" fill="url(#gCoinDark)"/>
-  </symbol>
-
   <symbol id="b-upper" viewBox="0 0 24 24">
     <path d="M6 3.5h12l4 5.2-10 12.3L2 8.7z" fill="url(#gUpper)" stroke="#0b6272" stroke-width=".9" stroke-linejoin="round"/>
     <path d="M7.2 8.7L9 3.5h6l1.8 5.2z" fill="#ffffff" opacity=".3"/>
@@ -122,20 +108,14 @@ function iconSvg(key) {
   return `<span class="bsq bsq-${key}"><svg class="bicon" viewBox="0 0 24 24"><use href="#b-${key}"/></svg></span>`;
 }
 
-// Icon + name inside a colored chip (cards and profile popup). Click it to see what it means.
-// keepSquare = true keeps Cloud Champion's icon in its white square (used only in Update Info).
-function chipHtml(key, keepSquare) {
+// Icon + name inside a colored chip (cards, profile popup and Update Info). Click it to see what it means.
+function chipHtml(key) {
   const b = BADGE_BY_KEY[key];
   const icon = `<svg class="bicon" viewBox="0 0 24 24"><use href="#b-${key}"/></svg>`;
   let cls = `bchip bchip-${key}`;
-  let shown = icon;
-  if (key === "champion") {
-    if (keepSquare) shown = `<span class="csq">${icon}</span>`;
-    else cls += " flat";
-  }
   if (SHINY_BADGES.has(key)) cls += " shiny";
   if (SHAKE_BADGES.has(key)) cls += " shake";
-  return `<span class="${cls}" data-title="${b.name}" data-info="${b.desc}">${shown}${b.name}</span>`;
+  return `<span class="${cls}" data-title="${b.name}" data-info="${b.desc}">${icon}${b.name}</span>`;
 }
 
 // In the order of the BADGES list, then the seasonal ones you give by hand
