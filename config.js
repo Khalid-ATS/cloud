@@ -26,6 +26,9 @@ const STAT_KEYS = [
   "career_points", "highest_single_game_points",
 ];
 
+// Loss streaks (also tracked separately for each gamemode)
+const LOSS_KEYS = ["game_loss_streak", "game_best_loss_streak"];
+
 // Solo numbers use the normal column names. Duo numbers have "duo_" in front (duo_games_won ...).
 const statKey = (mode, key) => (mode === "duo" ? "duo_" + key : key);
 
@@ -34,7 +37,7 @@ const statKey = (mode, key) => (mode === "duo" ? "duo_" + key : key);
 function forMode(p, mode) {
   if (mode !== "duo") return p;
   const v = { ...p };
-  for (const k of STAT_KEYS) v[k] = p["duo_" + k];
+  for (const k of [...STAT_KEYS, ...LOSS_KEYS]) v[k] = p["duo_" + k];
   return v;
 }
 
