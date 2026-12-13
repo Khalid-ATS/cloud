@@ -25,6 +25,7 @@ const NUM_KEYS = Object.values(NUM_SECTIONS).flat().map(x => x[0]);
 
 let avatarValue = "";      // "" = default picture, otherwise a small image as a data URL
 let selectedBadges = [];
+let seasonalOpen = false;
 let pickerOpen = false;    // is the badge tray open?
 let chosen = false;        // has a player (or "None") been picked yet?
 let selectedId = null;     // null = new profile, otherwise the ID of the player being edited
@@ -76,6 +77,32 @@ function renderAvatarBox() {
 
 /* ---------- Badges (same spot as on the profile) ---------- */
 // Elo rank + chosen badges as chips, each badge with a small x, then a "+ Badge" button
+function removableChip(k) {
+  const w = document.createElement("span"); w.className = "edchip";
+  w.innerHTML = chipHtml(k, true);
+  const x = document.createElement("button");
+  x.type = "button"; x.className = "xbtn"; x.textContent = "×";
+  x.setAttribute("aria-label", "Remove " + BADGE_BY_KEY[k].name);
+  x.onclick = (e) => {
+    e.stopPropagation();
+    selectedBadges = selectedBadges.filter(b => b !== k);
+    renderChips(); renderTray();
+  };
+  w.append(x);
+  return w;
+}
+
+function seasonalBox(body) {
+  const d = document.createElement("details");
+  d.className = "seasonal";
+  d.open = seasonalOpen;
+  d.addEventListener("toggle", () => { seasonalOpen = d.open; });
+  const s = document.createElement("summary");
+  s.textContent = "Seasonal Badges";
+  d.append(s, body);
+  return d;
+}
+
 function renderChips() {
   const box = $("chipsBox");
   if (!box) return;
@@ -89,26 +116,23 @@ function renderChips() {
   rank.innerHTML = rankChipHtml(live, editMode);
   box.append(rank.firstChild);
 
-  for (const k of selectedBadges) {
-    const w = document.createElement("span"); w.className = "edchip";
-    w.innerHTML = chipHtml(k);
-    const x = document.createElement("button");
-    x.type = "button"; x.className = "xbtn"; x.textContent = "×";
-    x.setAttribute("aria-label", "Remove " + BADGE_BY_KEY[k].name);
-    x.onclick = (e) => {
-      e.stopPropagation();
-      selectedBadges = selectedBadges.filter(b => b !== k);
-      renderChips(); renderTray();
-    };
-    w.append(x);
-    box.append(w);
-  }
+  for (const k of mainBadges(selectedBadges)) box.append(removableChip(k));
 
   const add = document.createElement("button");
   add.type = "button"; add.className = "add-badge";
   add.textContent = pickerOpen ? "Close" : "+ Badge";
   add.onclick = () => { pickerOpen = !pickerOpen; renderChips(); renderTray(); };
   box.append(add);
+
+  const sp = selectedId === null ? null : players.find(x => x.id === selectedId);
+  const body = document.createElement("div"); body.className = "seasonal-body";
+  for (const k of manualSeasonal(selectedBadges)) body.append(removableChip(k));
+  for (const it of autoSeasonal(sp)) {
+    const s = document.createElement("span");
+    s.innerHTML = seasonChipHtml(it);
+    body.append(s.firstChild);
+  }
+  box.append(seasonalBox(body));
 }
 
 function renderTray() {
@@ -118,8 +142,7 @@ function renderTray() {
   wrap.classList.toggle("hidden", !pickerOpen);
   if (!pickerOpen) return;
 
-  const tray = document.createElement("div"); tray.className = "badge-tray";
-  for (const b of BADGES) {
+  const makePick = (b) => {
     const on = selectedBadges.includes(b.key);
     const pick = document.createElement("div");
     pick.className = "pick" + (on ? " on" : "");
@@ -133,11 +156,29 @@ function renderTray() {
         : sortBadges([...selectedBadges, b.key]);
       renderChips(); renderTray();
     };
-    tray.append(pick);
-  }
+    return pick;
+  };
+
+  const tray = document.createElement("div"); tray.className = "badge-tray";
+  for (const b of BADGES) tray.append(makePick(b));
   wrap.append(tray);
+
+  const sp = selectedId === null ? null : players.find(x => x.id === selectedId);
+  const sBody = document.createElement("div"); sBody.className = "badge-tray";
+  for (const b of SEASONAL_MANUAL) sBody.append(makePick(b));
+  for (const it of autoSeasonal(sp)) {
+    const pick = document.createElement("div");
+    pick.className = "pick on";
+    pick.style.cursor = "default";
+    pick.innerHTML = `<span class="bsq bsq-preseason"><svg class="bicon" viewBox="0 0 24 24"><use href="#b-preseason"/></svg></span>`;
+    const nm = document.createElement("span"); nm.textContent = it.name + " (automatic)";
+    pick.append(nm);
+    sBody.append(pick);
+  }
+  wrap.append(seasonalBox(sBody));
+
   const note = document.createElement("div"); note.className = "note";
-  note.textContent = "Click a badge to add or remove it. Elo rank badges (Bronze to Obsidian) are automatic.";
+  note.textContent = "Click a badge to add or remove it. Elo rank badges (Bronze to Obsidian) and the yearly Generation badges from Second Generation on are automatic.";
   wrap.append(note);
 }
 
@@ -283,6 +324,9 @@ function buildEditor() {
   calc.textContent = "Games Played, Current Elo, Net Elo, ratios and percentages are worked out automatically from these numbers.";
   ed.append(calc);
 
+  const gh = document.createElement("div"); gh.id = "gameHistory"; gh.className = "about";
+  ed.append(gh);
+
   return ed;
 }
 
@@ -311,6 +355,7 @@ function switchEditMode(m) {
   renderEditSeg();
   updateResetLabel();
   validate();
+  renderGameHistory();
 }
 
 /* ---------- Opening the popup ---------- */
@@ -359,6 +404,7 @@ function selectPlayer(id) {
   $("deleteBtn").classList.toggle("hidden", id === null);
   $("formError").textContent = "";
   validate();
+  renderGameHistory();
 }
 
 /* ---------- Reset and Delete ---------- */
