@@ -36,7 +36,7 @@ function makeHead(p, mode) {
   const us = document.createElement("div"); us.className = "user"; us.textContent = tagFor(p);
   info.append(us);
 
-  const badges = sortBadges(p.badges).map(chipHtml).join("");
+  const badges = mainBadges(p.badges).map(k => chipHtml(k)).join("") + seasonalHtml(p);
   if (badges) {
     const chips = document.createElement("div"); chips.className = "chips";
     chips.innerHTML = badges;
