@@ -31,6 +31,19 @@ const sgn = (x) => (x > 0 ? "+" : "") + x;
 
 const pointsMultOf = (pts) => 1 + pts / 1000;
 
+/* Solos points-gap multiplier.
+   Compare your points with the average points of everyone who finished BELOW you.
+   Gap = |your points - that average|, multiplier = 1 + gap / 100.
+   Example: 1st 90, others 60/40/20 -> avg 40 -> gap 50 -> x1.50.
+   Only 1st and 2nd place get it. 3rd and 4th place always get x1. */
+function pointsGapMultOf(entries, me) {
+  if (me.pos !== 1 && me.pos !== 2) return 1;   // only 1st and 2nd get this multiplier
+  const below = entries.filter(o => o.pos > me.pos);
+  if (!below.length) return 1;
+  const avg = below.reduce((s, o) => s + o.pts, 0) / below.length;
+  return 1 + Math.abs(me.pts - avg) / 100;
+}
+
 /* ---------- Opening ---------- */
 function openElo() {
   $("eloBoard").classList.add("hidden");
@@ -283,6 +296,8 @@ function recalcElo() {
     r.pos = Number(r.posV);
   }
 
+  const gapList = filled.map(r => ({ id: r.id, pos: r.pos, pts: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10) }));
+
   for (const r of filled) {
     const others = filled.filter(o => o !== r);
 
@@ -393,6 +408,11 @@ function recalcElo() {
       rankMult *
       mult;
 
+    /* Points gap: multiplies gains, divides losses (so losses get smaller, not bigger) */
+    const gapMult = pointsGapMultOf(gapList, gapList.find(g => g.id === r.id));
+    const gapGain = total > 0;
+    if (gapMult !== 1) total = total > 0 ? total * gapMult : total < 0 ? total / gapMult : total;
+
     let change = Math.round(total) || 0;
 
     if (change < 0)
@@ -426,6 +446,9 @@ function recalcElo() {
         : "") +
       (pts > 0
         ? ` · ×${ptsMult.toFixed(3)} (points)`
+        : "") +
+      (gapMult !== 1
+        ? ` · ${gapGain ? "×" : "÷"}${gapMult.toFixed(2)} (points gap)`
         : "") +
       (mult !== 1
         ? ` · ×${mult} (manual)`
