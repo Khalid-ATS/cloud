@@ -3,10 +3,12 @@
 const BADGES = [
   { key: "heart", name: "Moderator", desc: "Supervises games and tournaments" },
   { key: "veteran", name: "Veteran", desc: "Loyal Cloud Player" },
+  { key: "walkingl", name: "Walking L", desc: "High Loss Streak" },
   { key: "champion", name: "CLCS 2027 Champion", desc: "Awarded to the World Champion" },
   { key: "star", name: "Grandmaster", desc: "Awarded to any Cloud Prodigy" },
-  { key: "fire", name: "Streak Master", desc: "Very High Streak" },
-  { key: "upper", name: "Upper Class", desc: "Cloud Upper Class" },
+  { key: "fire", name: "Streak Master", desc: "High Win Streak" },
+  { key: "upper", name: "Upper Class", desc: "Be the only one with positive points" },
+  { key: "lower", name: "Lower Class", desc: "Be the only one with negative points" },
 ];
 
 // Seasonal badges you give by hand (shown inside "Seasonal Badges")
@@ -15,7 +17,7 @@ const SEASONAL_MANUAL = [
 ];
 const ALL_BADGES = [...BADGES, ...SEASONAL_MANUAL];
 const SHINY_BADGES = new Set(["champion", "star", "fire", "upper"]);
-const SHAKE_BADGES = new Set(["veteran", "heart"]);
+const SHAKE_BADGES = new Set(["veteran", "heart", "walkingl"]);
 const BADGE_BY_KEY = Object.fromEntries(ALL_BADGES.map(b => [b.key, b]));
 
 // Hidden sprite with the custom icons (not unicode emojis)
@@ -33,6 +35,12 @@ const SPRITE = `
     </linearGradient>
     <linearGradient id="gVet" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#e2b8ff"/><stop offset=".55" stop-color="#9b4dff"/><stop offset="1" stop-color="#5b1fb5"/>
+    </linearGradient>
+    <linearGradient id="gPoop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#a97646"/><stop offset="1" stop-color="#6a4322"/>
+    </linearGradient>
+    <linearGradient id="gSkull" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f4f4f7"/><stop offset="1" stop-color="#b9bcc6"/>
     </linearGradient>
     <linearGradient id="gUpper" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#7fe3ec"/><stop offset=".5" stop-color="#27b0c4"/><stop offset="1" stop-color="#0e7587"/>
@@ -79,6 +87,21 @@ const SPRITE = `
   <symbol id="b-veteran" viewBox="0 0 24 24">
     <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" fill="url(#gVet)" stroke="#4a1796" stroke-width=".8" stroke-linejoin="round"/>
     <ellipse cx="7.3" cy="7.6" rx="2.3" ry="1.3" transform="rotate(-35 7.3 7.6)" fill="#fff" opacity=".4"/>
+  </symbol>
+
+  <symbol id="b-lower" viewBox="0 0 24 24">
+    <rect x="2.6" y="14.6" width="18.8" height="6" rx="3" fill="url(#gPoop)" stroke="#4a2c14" stroke-width=".9"/>
+    <rect x="5.2" y="9.6" width="13.6" height="6" rx="3" fill="url(#gPoop)" stroke="#4a2c14" stroke-width=".9"/>
+    <path d="M12 2.6c1.6 1.7 3.9 2.7 3.9 4.9 0 1.6-1.7 2.7-3.9 2.7s-3.9-1.1-3.9-2.7c0-2.2 2.3-3.2 3.9-4.9z" fill="url(#gPoop)" stroke="#4a2c14" stroke-width=".9" stroke-linejoin="round"/>
+    <circle cx="9.3" cy="17.6" r="1.1" fill="#3b220f"/><circle cx="14.7" cy="17.6" r="1.1" fill="#3b220f"/>
+    <path d="M9.6 19.7q2.4 1.2 4.8 0" fill="none" stroke="#3b220f" stroke-width=".9" stroke-linecap="round"/>
+  </symbol>
+
+  <symbol id="b-walkingl" viewBox="0 0 24 24">
+    <path d="M12 2.8c-4.4 0-7.5 3-7.5 7 0 2.4 1.1 4.2 2.8 5.3V19a1 1 0 0 0 1 1h7.4a1 1 0 0 0 1-1v-3.9c1.7-1.1 2.8-2.9 2.8-5.3 0-4-3.1-7-7.5-7z" fill="url(#gSkull)" stroke="#6f727d" stroke-width=".9" stroke-linejoin="round"/>
+    <circle cx="9" cy="11" r="2.1" fill="#25252b"/><circle cx="15" cy="11" r="2.1" fill="#25252b"/>
+    <path d="M12 13.2l-1 2h2z" fill="#25252b"/>
+    <path d="M10 17.2v2.6M12 17.2v2.6M14 17.2v2.6" stroke="#6f727d" stroke-width=".8" stroke-linecap="round"/>
   </symbol>
 
   <symbol id="b-upper" viewBox="0 0 24 24">
