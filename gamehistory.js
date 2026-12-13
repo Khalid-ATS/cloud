@@ -44,6 +44,37 @@ function ghDelta(row, prev) {
   return d;
 }
 
+const ghClean = (s) => { const o = { ...s }; delete o._game; return o; };
+
+// Applies one game's change (d) to a "before" stats object and returns the "after" stats.
+function ghStep(b, d) {
+  const a = { ...b };
+  for (const k of GH_ADD) a[k] = Math.max(n0(b[k]) + d[k], 0);
+  a.game_streak = d.games_won > 0 ? n0(b.game_streak) + 1 : 0;
+  a.game_best_streak = Math.max(n0(b.game_best_streak), a.game_streak);
+  if ("game_loss_streak" in b) {
+    a.game_loss_streak = d.games_lost > 0 ? n0(b.game_loss_streak) + 1 : 0;
+    a.game_best_loss_streak = Math.max(n0(b.game_best_loss_streak), a.game_loss_streak);
+  }
+  a.peak_elo = Math.max(n0(b.peak_elo), ghElo(a));
+  a.highest_single_game_points = Math.max(n0(b.highest_single_game_points), d.career_points);
+  return a;
+}
+
+// Plays every row after `idx` forward again from `state`, pushing the fixed-up rows into `patches`.
+function ghReplay(state, rows, idx, patches) {
+  rows.slice(idx + 1).forEach((l, j) => {
+    if (l.source === "admin" && l.stats_after) { state = ghClean(l.stats_after); return; }
+    const d = ghDelta(l, rows[idx + j]);
+    const b = { ...state };
+    const a = ghStep(b, d);
+    const gm = l.stats_after && l.stats_after._game;
+    patches.push({ id: l.id, elo: ghElo(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: gm ? { ...a, _game: gm } : a });
+    state = a;
+  });
+  return state;
+}
+
 function ghPlan(current, rows, targetId) {
   const idx = rows.findIndex(r => r.id === targetId);
   const t = rows[idx];
@@ -51,24 +82,7 @@ function ghPlan(current, rows, targetId) {
   const patches = [];
 
   if (t.stats_before) {
-    let state = { ...t.stats_before };
-    later.forEach((l, j) => {
-      if (l.source === "admin" && l.stats_after) { state = { ...l.stats_after }; return; }
-      const d = ghDelta(l, rows[idx + j]);
-      const b = { ...state };
-      const a = { ...state };
-      for (const k of GH_ADD) a[k] = Math.max(n0(b[k]) + d[k], 0);
-      a.game_streak = d.games_won > 0 ? n0(b.game_streak) + 1 : 0;
-      a.game_best_streak = Math.max(n0(b.game_best_streak), a.game_streak);
-      if ("game_loss_streak" in b) {
-        a.game_loss_streak = d.games_lost > 0 ? n0(b.game_loss_streak) + 1 : 0;
-        a.game_best_loss_streak = Math.max(n0(b.game_best_loss_streak), a.game_loss_streak);
-      }
-      a.peak_elo = Math.max(n0(b.peak_elo), ghElo(a));
-      a.highest_single_game_points = Math.max(n0(b.highest_single_game_points), d.career_points);
-      patches.push({ id: l.id, elo: ghElo(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: a });
-      state = a;
-    });
+    const state = ghReplay(ghClean(t.stats_before), rows, idx, patches);
     return { finalStats: state, patches, exact: true };
   }
 
@@ -90,6 +104,75 @@ function ghPlan(current, rows, targetId) {
     patches.push(p);
   }
   return { finalStats, patches, exact: false };
+}
+
+// Re-does one game with new numbers (newDelta) and replays all the player's later games on top of it.
+// Returns the fixed-up rows (the edited game first) and the player's new current stats.
+function ghEditPlan(rows, targetId, newDelta, meta) {
+  const idx = rows.findIndex(r => r.id === targetId);
+  const t = rows[idx];
+  if (!t || !t.stats_before) throw new Error("This game has no detailed history, so it can't be edited.");
+  const patches = [];
+  const b = ghClean(t.stats_before);
+  const a = ghStep(b, newDelta);
+  patches.push({ id: t.id, elo: ghElo(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: { ...a, _game: meta } });
+  const finalStats = ghReplay(a, rows, idx, patches);
+  return { finalStats, patches };
+}
+
+// The Elo formula (same as Update Elo) as a plain function, so editing a game can re-use it.
+// entries: [{ elo, wins, streak, lossStreak, pos, perf, imp, pts }]  (elo/wins/streaks = values BEFORE the game)
+// In Duos, pos 1 = won team, pos 2 = lost team.
+function ghCalcGame(entries, mode, mult) {
+  return entries.map((r) => {
+    let base, opponentAdjustment, opponentMultiplier, total;
+
+    if (mode === "duo") {
+      const won = r.pos === 1;
+      const opp = entries.filter(o => (o.pos === 1) !== won).map(o => o.elo).sort((x, y) => y - x);
+      const high = opp[0] ?? 0, low = opp[1] ?? 0;
+      const duoValue = (high + (r.elo > low ? -low : low)) / 2;
+      opponentMultiplier = opponentScaleOf(opp);
+      opponentAdjustment = (won ? 1 : -1) * duoValue * opponentMultiplier;
+      base = won ? DUO_BASE_WIN : -DUO_BASE_LOSS;
+      total = base + opponentAdjustment;
+      total = won ? Math.max(total, 0) : Math.min(total, 0);
+    } else {
+      const others = entries.filter(o => o !== r);
+      const sorted = [...others].sort((x, y) => y.elo - x.elo);
+      const highest = sorted[0]?.elo ?? r.elo;
+      const int_1 = Math.abs(highest - r.elo);
+      const anchor = (highest + r.elo + int_1) / 3;
+      const remaining = sorted.slice(1);
+      const remAvg = remaining.length ? remaining.reduce((s, o) => s + o.elo, 0) / remaining.length : 0;
+      const above = remaining.length > 0 && remaining.every(o => r.elo > o.elo);
+      const oppValue = above ? anchor - remAvg : anchor + remAvg;
+      opponentMultiplier = opponentScaleOf(remaining.map(o => o.elo));
+      opponentAdjustment = (r.pos === 1 ? 1 : -1) * oppValue * opponentMultiplier;
+      base = POS_BASE[r.pos];
+      total = base + opponentAdjustment;
+    }
+
+    if (r.wins === 0) total *= ZERO_MULT[r.pos];
+
+    const perfM = predMultOf(r.perf);
+    const impM = predMultOf(r.imp);
+    const gaining = total > 0;
+    const losing = total < 0;
+    if (gaining) total = total * perfM / impM;
+    else if (losing) total = total / perfM * impM;
+
+    const streakCount = Math.max(0, r.streak, r.lossStreak);
+    const streakMult = gaining ? (10 + streakCount) / 10 : 1;
+    const ptsMult = pointsMultOf(r.pts);
+    const rankMult = total > 0 ? Math.max(RANK_MIN_MULT, 1 - rankIndexOf(r.elo) * RANK_DECAY) : 1;
+
+    total *= streakMult * ptsMult * rankMult * mult;
+
+    let change = Math.round(total) || 0;
+    if (change < 0) change = -Math.min(-change, r.elo);
+    return change;
+  });
 }
 
 async function ghChain(playerId, mode) {
@@ -171,6 +254,7 @@ async function ghDeleteGame(row) {
     }
   }
   lcCache.clear();
+  if (typeof gtInvalidate === "function") gtInvalidate();
   await loadPlayers();
 }
 
