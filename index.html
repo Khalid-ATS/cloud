@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cloud Players</title>
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
   <link rel="stylesheet" href="linechart.css?v=1">
 </head>
 <body>
@@ -23,6 +23,7 @@
       <button class="nav-tab on" data-view="profiles">Player Profiles</button>
       <button class="nav-tab" data-view="rankings">Player Rankings</button>
       <button class="nav-tab" data-view="chart">Player Line Chart</button>
+      <button class="nav-tab" data-view="history">Game History</button>
     </div>
     <input id="search" type="text" placeholder="Search by name, username or ID...">
     <button id="updateBtn" class="btn">Admin Panel</button>
@@ -108,6 +109,29 @@
     <div id="lcPicker" class="lc-picker"></div>
   </section>
 
+  <!-- Game History -->
+  <section id="history" class="page hidden">
+    <h2 class="page-title">Game History</h2>
+    <div class="filters">
+      <div>
+        <span class="flabel">Gamemode</span>
+        <div id="gtSeg" class="seg"></div>
+      </div>
+    </div>
+    <div id="gtList" class="gt-list"></div>
+    <div class="gt-more"><button id="gtMore" class="btn secondary hidden">Show more</button></div>
+  </section>
+
+  <!-- Game popup (View Game / Edit Game) -->
+  <div id="gameModal" class="overlay hidden">
+    <div class="modal gt-modal">
+      <div id="gameBody"></div>
+      <p id="gameMsg" class="note"></p>
+      <p id="gameErr" class="error"></p>
+      <div id="gameActions" class="actions"></div>
+    </div>
+  </div>
+
   <!-- Profile popup (opens from View Profile) -->
   <div id="profileModal" class="overlay hidden">
     <div class="modal">
@@ -189,6 +213,7 @@
   <script src="rankings.js"></script>
   <script src="linechart.js"></script>
   <script src="gamehistory.js"></script>
+  <script src="gametab.js"></script>
   <script src="update_info.js"></script>
   <script src="update_elo.js"></script>
   <script src="admin.js"></script>
