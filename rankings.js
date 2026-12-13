@@ -6,7 +6,9 @@ function setView(v) {
   $("profiles").classList.toggle("hidden", v !== "profiles");
   $("rankings").classList.toggle("hidden", v !== "rankings");
   $("chart").classList.toggle("hidden", v !== "chart");
+  $("history").classList.toggle("hidden", v !== "history");
   if (v === "chart") chartShown();
+  if (v === "history" && typeof gtTabShown === "function") gtTabShown();
   document.querySelectorAll(".nav-tab").forEach(b => b.classList.toggle("on", b.dataset.view === v));
   hideTip();
 }
@@ -132,6 +134,7 @@ function renderAll() {
   render();
   renderRankings();
   renderChartPage();
+  if (typeof gtRender === "function") gtRender();
 }
 
 function renderModeSegs() {
