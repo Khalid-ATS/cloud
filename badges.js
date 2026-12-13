@@ -1,14 +1,23 @@
 /* ---------- Badges you assign by hand ---------- */
 // To change what the info box says, edit the "desc" text here.
 const BADGES = [
-  { key: "heart", name: "Moderator", desc: "Supervises games and tournaments" },
+  { key: "champion", name: "Cloud Champion", desc: "Awarded to the World Champion" },
+  { key: "anomaly", name: "Anomaly", desc: "A Cloud Player unlike any other" },
   { key: "star", name: "Grandmaster", desc: "Awarded to any Cloud Prodigy" },
   { key: "fire", name: "Streak Master", desc: "Very High Streak" },
+  { key: "upper", name: "Upper Class", desc: "Cloud Upper Class" },
   { key: "veteran", name: "Veteran", desc: "Loyal Cloud Player" },
-  { key: "preseason", name: "Pre-Season Cloud Player", desc: "Cloud Player before Season 1" },
-  { key: "champion", name: "Cloud Champion", desc: "Awarded to the World Champion" },
+  { key: "heart", name: "Moderator", desc: "Supervises games and tournaments" },
 ];
-const BADGE_BY_KEY = Object.fromEntries(BADGES.map(b => [b.key, b]));
+
+// Seasonal badges you give by hand (shown inside "Seasonal Badges")
+const SEASONAL_MANUAL = [
+  { key: "preseason", name: "First Generation Player", desc: "Cloud Player before Season 1" },
+];
+const ALL_BADGES = [...BADGES, ...SEASONAL_MANUAL];
+const SHINY_BADGES = new Set(["champion", "star", "fire", "upper"]);
+const SHAKE_BADGES = new Set(["veteran", "heart"]);
+const BADGE_BY_KEY = Object.fromEntries(ALL_BADGES.map(b => [b.key, b]));
 
 // Hidden sprite with the custom icons (not unicode emojis)
 const SPRITE = `
@@ -25,6 +34,15 @@ const SPRITE = `
     </linearGradient>
     <linearGradient id="gVet" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#e2b8ff"/><stop offset=".55" stop-color="#9b4dff"/><stop offset="1" stop-color="#5b1fb5"/>
+    </linearGradient>
+    <linearGradient id="gUpper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7fe3ec"/><stop offset=".5" stop-color="#27b0c4"/><stop offset="1" stop-color="#0e7587"/>
+    </linearGradient>
+    <linearGradient id="gCoin" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe26b"/><stop offset=".55" stop-color="#f5b400"/><stop offset="1" stop-color="#c88400"/>
+    </linearGradient>
+    <linearGradient id="gCoinDark" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d99a00"/><stop offset="1" stop-color="#a86f00"/>
     </linearGradient>
     <linearGradient id="gCloud" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfd6e4"/>
@@ -70,6 +88,19 @@ const SPRITE = `
     <ellipse cx="7.3" cy="7.6" rx="2.3" ry="1.3" transform="rotate(-35 7.3 7.6)" fill="#fff" opacity=".4"/>
   </symbol>
 
+  <symbol id="b-anomaly" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="10" fill="url(#gCoin)" stroke="#a86f00" stroke-width="1"/>
+    <circle cx="12" cy="12" r="7.7" fill="none" stroke="#b97f00" stroke-width=".7" opacity=".85"/>
+    <path transform="translate(6.3 6.9) scale(.5)" d="M6.5 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.4 8.9a5 5 0 0 1 .1 10.1H6.5z" fill="#ffe9a0"/>
+    <path transform="translate(5.9 6.5) scale(.5)" d="M6.5 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.4 8.9a5 5 0 0 1 .1 10.1H6.5z" fill="url(#gCoinDark)"/>
+  </symbol>
+
+  <symbol id="b-upper" viewBox="0 0 24 24">
+    <path d="M6 3.5h12l4 5.2-10 12.3L2 8.7z" fill="url(#gUpper)" stroke="#0b6272" stroke-width=".9" stroke-linejoin="round"/>
+    <path d="M7.2 8.7L9 3.5h6l1.8 5.2z" fill="#ffffff" opacity=".3"/>
+    <path d="M2 8.7h20M9 3.5L7.2 8.7 12 21M15 3.5l1.8 5.2L12 21" fill="none" stroke="#0b6272" stroke-width=".7" opacity=".55" stroke-linejoin="round"/>
+  </symbol>
+
   <symbol id="b-preseason" viewBox="0 0 24 24">
     <path d="M6.5 19a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 17.4 8.9a5 5 0 0 1 .1 10.1H6.5z" fill="url(#gCloud)" stroke="#aab4c8" stroke-width=".8" stroke-linejoin="round"/>
   </symbol>
@@ -90,16 +121,74 @@ document.body.insertAdjacentHTML("afterbegin", SPRITE);
 function iconSvg(key) {
   return `<span class="bsq bsq-${key}"><svg class="bicon" viewBox="0 0 24 24"><use href="#b-${key}"/></svg></span>`;
 }
+
 // Icon + name inside a colored chip (cards and profile popup). Click it to see what it means.
-function chipHtml(key) {
+// keepSquare = true keeps Cloud Champion's icon in its white square (used only in Update Info).
+function chipHtml(key, keepSquare) {
   const b = BADGE_BY_KEY[key];
   const icon = `<svg class="bicon" viewBox="0 0 24 24"><use href="#b-${key}"/></svg>`;
-  const shown = key === "champion" ? `<span class="csq">${icon}</span>` : icon;
-  return `<span class="bchip bchip-${key}" data-title="${b.name}" data-info="${b.desc}">${shown}${b.name}</span>`;
+  let cls = `bchip bchip-${key}`;
+  let shown = icon;
+  if (key === "champion") {
+    if (keepSquare) shown = `<span class="csq">${icon}</span>`;
+    else cls += " flat";
+  }
+  if (SHINY_BADGES.has(key)) cls += " shiny";
+  if (SHAKE_BADGES.has(key)) cls += " shake";
+  return `<span class="${cls}" data-title="${b.name}" data-info="${b.desc}">${shown}${b.name}</span>`;
 }
+
+// In the order of the BADGES list, then the seasonal ones you give by hand
 function sortBadges(list) {
   const set = new Set(list || []);
+  return ALL_BADGES.map(b => b.key).filter(k => set.has(k));
+}
+function mainBadges(list) {
+  const set = new Set(list || []);
   return BADGES.map(b => b.key).filter(k => set.has(k));
+}
+function manualSeasonal(list) {
+  const set = new Set(list || []);
+  return SEASONAL_MANUAL.map(b => b.key).filter(k => set.has(k));
+}
+
+/* ---------- Seasonal badges: one per year, given to everyone automatically ---------- */
+const GEN_FIRST_YEAR = 2025;
+const GEN_AUTO_FROM = 2026;
+const GEN_WORDS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth",
+  "Eleventh", "Twelfth", "Thirteenth", "Fourteenth", "Fifteenth", "Sixteenth", "Seventeenth", "Eighteenth", "Nineteenth", "Twentieth"];
+
+function ordinalWord(n) {
+  if (GEN_WORDS[n - 1]) return GEN_WORDS[n - 1];
+  const s = ["th", "st", "nd", "rd"], v = n % 100;
+  return n + (s[(v - 20) % 10] || s[v] || s[0]);
+}
+function dubaiYear(d) {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Dubai", year: "numeric" }).format(d || new Date()));
+}
+function generationName(year) {
+  return ordinalWord(year - GEN_FIRST_YEAR + 1) + " Generation Player";
+}
+function autoSeasonal(p) {
+  const now = dubaiYear();
+  const joined = p && p.created_at ? dubaiYear(new Date(p.created_at)) : GEN_AUTO_FROM;
+  const out = [];
+  for (let y = Math.max(GEN_AUTO_FROM, joined); y <= now; y++) {
+    out.push({ key: "gen" + y, name: generationName(y), desc: "Cloud Player during " + y, auto: true });
+  }
+  return out;
+}
+function seasonChipHtml(it) {
+  return `<span class="bchip bchip-preseason" data-title="${it.name}" data-info="${it.desc}"><svg class="bicon" viewBox="0 0 24 24"><use href="#b-preseason"/></svg>${it.name}</span>`;
+}
+function seasonalItems(p) {
+  return [...manualSeasonal(p && p.badges).map(k => BADGE_BY_KEY[k]), ...autoSeasonal(p)];
+}
+function seasonalHtml(p) {
+  const items = seasonalItems(p);
+  if (!items.length) return "";
+  return `<details class="seasonal"><summary>Seasonal Badges <span class="cnt">${items.length}</span></summary>` +
+    `<div class="seasonal-body">${items.map(seasonChipHtml).join("")}</div></details>`;
 }
 
 /* ---------- Info box (click a title to open, click again or elsewhere to close) ---------- */
