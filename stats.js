@@ -36,6 +36,8 @@ function statSections(p) {
       ["Games Lost", gl],
       ["Current Game Win Streak", n0(p.game_streak)],
       ["Highest Game Win Streak", n0(p.game_best_streak)],
+      ["Current Game Loss Streak", n0(p.game_loss_streak)],
+      ["Highest Game Loss Streak", n0(p.game_best_loss_streak)],
       ["Game Win to Loss Percentage", pctPair(gw, gl)],
       ["Game Win to Loss Ratio", ratioText(gw, gl, "Games Won", "Game Lost", "No games lost yet")],
     ],
