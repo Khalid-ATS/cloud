@@ -468,3 +468,7 @@ select:focus { border-color: var(--accent); }
 .gt-mult { margin-top: 14px; max-width: 220px; }
 .gt-mult label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .gt-mult .gt-in { width: 100%; }
+
+.gt-adminbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.gt-adminbar:empty { display: none; }
+.gt-adminbar .note { margin: 0; }
