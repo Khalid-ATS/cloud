@@ -24,6 +24,7 @@ const opponentStrengthOf = (avgOpp, elo) =>
      half = round( max(opponents' Elo added together - your Elo, 0) / number of opponents )
      gain = round( half x WIN_MULT x manual multiplier x position multiplier (Solos) x opponent strength )
      opponent strength = 2 x (average opponent Elo) / (average opponent Elo + your Elo)   (never more than x1: x1 vs equal or stronger players, less vs weaker players)
+     Winner floor: gain is never less than WIN_FLOOR_PCT x average opponent Elo x opponent strength, and never less than MIN_WIN_GAIN, so a win ALWAYS gives Elo (even for the highest-Elo player).
      First win (0 wins before this game): bonus ADDED = round( (average opp Elo + highest opp Elo) / 2 x FIRST_WIN_MULT )
      If EVERYONE in the game has 0 Elo: the winner gets ALL_ZERO_WIN.
 
@@ -48,6 +49,8 @@ const POS_MULT = { 1: 4, 2: 3, 3: 2, 4: 1 };   // Solos only
 const FIRST_WIN_MULT = 0.5;
 const ALL_ZERO_WIN = 240;
 const FOURTH_LOSS_PCT = 0.10;
+const WIN_FLOOR_PCT = 0.15;  // a winner always earns at least this share of the average opponent Elo (scaled down by opponent strength), even if they are above everyone
+const MIN_WIN_GAIN = 10;    // a win can NEVER give less than this (scaled by the manual multiplier)
 const MAX_GAIN_PCT = 0.25;   // one game can never give more than this share of the HIGHEST Elo in that game (scaled by the manual multiplier)
 
 // entries: [{ elo, pos, pts, wins }]  elo and wins = values BEFORE the game. Duos: pos 1 = won team, pos 2 = lost team.
@@ -70,11 +73,18 @@ function eloChanges(entries, mode, mult) {
       } else {
         const diff = Math.max(sum - r.elo, 0);
         const half = opps.length ? Math.round(diff / opps.length) : 0;
-        const rel = opps.length ? opponentStrengthOf(sum / opps.length, r.elo) : 1;
-        change = Math.round(half * mult * posM * rel);
+        const avgOpp = opps.length ? sum / opps.length : 0;
+        const rel = opps.length ? opponentStrengthOf(avgOpp, r.elo) : 1;
+        /* Winner floor: even if you are ABOVE everyone, you still earn a share of what the others have.
+           The stronger the opponents (relative to you), the bigger it is; weak opponents shrink it. */
+        const floorPart = avgOpp * WIN_FLOOR_PCT * rel;
+        const diffPart = half * rel;
+        const usedFloor = floorPart > diffPart;
+        change = Math.round(Math.max(diffPart, floorPart) * mult * posM);
         why = `opponents ${sum} - you ${r.elo} = ${diff} ÷ ${opps.length} = ${half}`;
+        if (usedFloor) why += ` · winner floor ${Math.round(floorPart)} (${WIN_FLOOR_PCT * 100}% of opponents' avg ${Math.round(avgOpp)}, ×${rel.toFixed(2)} strength)`;
         if (posM !== 1) why += ` · ×${posM} (position)`;
-        if (change !== 0 && rel !== 1) why += ` · ×${rel.toFixed(2)} (opponent strength)`;
+        if (!usedFloor && change !== 0 && rel !== 1) why += ` · ×${rel.toFixed(2)} (opponent strength)`;
       }
     } else {
       const above = duo ? entries.filter(o => o.pos === 1) : entries.filter(o => o.pos < r.pos);
@@ -147,6 +157,12 @@ function eloChanges(entries, mode, mult) {
     change = Math.round(losing ? total * streakMult / ptsMult : total * streakMult * ptsMult) || 0;
 
     if (mult !== 1) why += ` · ×${mult} (manual)`;
+
+    // A win never gives 0 (or less than the minimum), no matter the cap/rounding
+    if (won && !allZero) {
+      const minGain = Math.max(1, Math.round(MIN_WIN_GAIN * mult));
+      if (change < minGain) { change = minGain; why += ` · minimum win gain (${minGain})`; }
+    }
 
     // Solos: 4th place always loses at least FOURTH_LOSS_PCT of their Elo
     if (!duo && r.pos === 4) {
