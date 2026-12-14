@@ -15,12 +15,157 @@ const opponentScaleOf = (ratings) =>
     ? (ratings.reduce((sum, elo) => sum + elo, 0) / ratings.length) / 1000
     : 0;
 
-/* Rank decay */
-const RANK_DECAY = 0.025;
-const RANK_MIN_MULT = 0.25;
+/* Opponent strength: scales gains. Equal Elo = x1, weaker opponents = less (down to x0), stronger opponents = more (up to x2) */
+const opponentStrengthOf = (avgOpp, elo) =>
+  avgOpp + elo === 0 ? 1 : (2 * avgOpp) / (avgOpp + elo);
 
-const rankIndexOf = (elo) =>
-  Math.min(Math.floor(Math.max(elo, 0) / 100), 29);
+/* ================= NEW ELO SYSTEM (Solos and Duos) =================
+   WINNER (position 1, or the winning team in Duos):
+     half = round( max(opponents' Elo added together - your Elo, 0) / number of opponents )
+     gain = round( half x WIN_MULT x manual multiplier x position multiplier (Solos) x opponent strength )
+     opponent strength = 2 x (average opponent Elo) / (average opponent Elo + your Elo)   (x1 when equal, less vs weaker players, more vs stronger)
+     First win (0 wins before this game): bonus ADDED = round( (average opp Elo + highest opp Elo) / 2 x FIRST_WIN_MULT )
+     If EVERYONE in the game has 0 Elo: the winner gets ALL_ZERO_WIN.
+
+   LOSS (everyone who didn't win):
+     S = (your Elo - their Elo) for every opponent ABOVE you with LOWER Elo than you, added together
+     loss = round( S / LOSS_DIV x manual multiplier x position multiplier (Solos) )
+
+   SOLOS 2nd and 3rd place can also GAIN (only if they already have at least 1 win):
+     gain = round( max(average Elo of the players BELOW you - your Elo, 0) x WIN_MULT x manual x position multiplier x opponent strength )
+     result = gain - loss.  2nd place's gain can never be more than 3/4 of 1st place's gain.
+   SOLOS 4th place never gains and always loses at least FOURTH_LOSS_PCT of their own Elo.
+
+   Solos only: position multiplier (POS_MULT) and the points-gap multiplier for 1st/2nd.
+   Then, for everyone (Solos and Duos): predictions, streak (gains only) and points multiply the result, same as before.
+   You can never go below 0 Elo.
+*/
+const WIN_MULT = 1.2;
+const LOSS_DIV = 2;
+const POS_MULT = { 1: 4, 2: 3, 3: 2, 4: 1 };   // Solos only
+const FIRST_WIN_MULT = 2;
+const ALL_ZERO_WIN = 200;
+const FOURTH_LOSS_PCT = 0.10;
+
+// entries: [{ elo, pos, pts, wins }]  elo and wins = values BEFORE the game. Duos: pos 1 = won team, pos 2 = lost team.
+// Returns [{ change, why }] in the same order.
+function eloChanges(entries, mode, mult) {
+  const duo = mode === "duo";
+  const allZero = entries.every(o => o.elo === 0);
+
+  const results = entries.map((r) => {
+    const won = r.pos === 1;
+    const posM = duo ? 1 : (POS_MULT[r.pos] || 1);
+    let change, why;
+
+    if (won) {
+      const opps = duo ? entries.filter(o => o.pos !== 1) : entries.filter(o => o !== r);
+      const sum = opps.reduce((s, o) => s + o.elo, 0);
+      if (allZero) {
+        change = Math.round(ALL_ZERO_WIN * mult);
+        why = `everyone has 0 Elo · +${ALL_ZERO_WIN}`;
+      } else {
+        const diff = Math.max(sum - r.elo, 0);
+        const half = opps.length ? Math.round(diff / opps.length) : 0;
+        const rel = opps.length ? opponentStrengthOf(sum / opps.length, r.elo) : 1;
+        change = Math.round(half * WIN_MULT * mult * posM * rel);
+        why = `opponents ${sum} - you ${r.elo} = ${diff} ÷ ${opps.length} = ${half} · ×${WIN_MULT}`;
+        if (posM !== 1) why += ` · ×${posM} (position)`;
+        if (change !== 0 && rel !== 1) why += ` · ×${rel.toFixed(2)} (opponent strength)`;
+      }
+    } else {
+      const above = duo ? entries.filter(o => o.pos === 1) : entries.filter(o => o.pos < r.pos);
+      const lower = above.filter(o => o.elo < r.elo);
+      const sum = lower.reduce((s, o) => s + (r.elo - o.elo), 0);
+      let loss = Math.round(sum / LOSS_DIV * mult * posM);
+      why = lower.length
+        ? `${lower.map(o => r.elo + "-" + o.elo).join(" + ")} = ${sum} · ÷${LOSS_DIV}`
+        : `no lower-Elo opponent above you`;
+      if (posM !== 1) why += ` · ×${posM} (position)`;
+
+      let gain = 0;
+      if (!duo) {
+        if (r.pos === 4) {
+          /* 4th place never gains */
+        } else if (r.wins > 0) {
+          const below = entries.filter(o => o.pos > r.pos);
+          const avgBelow = below.reduce((s, o) => s + o.elo, 0) / below.length;
+          const rel = opponentStrengthOf(avgBelow, r.elo);
+          gain = Math.round(Math.max(avgBelow - r.elo, 0) * WIN_MULT * mult * posM * rel);
+          if (gain) why += ` · gain ${gain} (players below you avg ${Math.round(avgBelow)}, ×${rel.toFixed(2)} opponent strength)`;
+        } else {
+          why += ` · no gain until your first win`;
+        }
+      }
+      change = gain - loss;
+    }
+
+    /* Predictions */
+    const nz = change !== 0;
+    const perfM = predMultOf(r.perf || 0);
+    const impM = predMultOf(r.imp || 0);
+    const gaining = change > 0;
+    const losing = change < 0;
+    if (gaining) change = change * perfM / impM;
+    else if (losing) change = change / perfM * impM;
+    if (nz && (perfM !== 1 || impM !== 1)) why += ` · ×${perfM}÷${impM} (predictions)`;
+
+    /* Streak: only boosts gains. Win streak or loss streak, +0.1 per game */
+    const streakCount = Math.max(0, r.streak || 0, r.lossStreak || 0);
+    const streakMult = gaining ? (10 + streakCount) / 10 : 1;
+    if (nz && streakMult !== 1) why += ` · ×${streakMult} (${(r.streak || 0) >= (r.lossStreak || 0) ? "win streak" : "loss streak"})`;
+
+    /* Points */
+    const ptsMult = pointsMultOf(r.pts || 0);
+    if (nz && ptsMult !== 1) why += ` · ×${ptsMult.toFixed(3)} (points)`;
+
+    change = Math.round(change * streakMult * ptsMult) || 0;
+
+    if (!duo) {
+      const gapMult = pointsGapMultOf(entries, r);
+      if (gapMult !== 1 && change !== 0) {
+        const gained = change > 0;
+        change = Math.round(gained ? change * gapMult : change / gapMult);
+        why += ` · ${gained ? "×" : "÷"}${gapMult.toFixed(2)} (points gap)`;
+      }
+    }
+
+    if (mult !== 1) why += ` · ×${mult} (manual)`;
+
+    // Solos: 4th place always loses at least FOURTH_LOSS_PCT of their Elo
+    if (!duo && r.pos === 4) {
+      const floor = Math.round(r.elo * FOURTH_LOSS_PCT);
+      if (-change < floor) { change = -floor; why += ` · 4th place loses at least ${FOURTH_LOSS_PCT * 100}% of your Elo`; }
+    }
+
+    // First win: placement bonus based on who they beat
+    if (won && r.wins === 0 && !allZero) {
+      const opps = duo ? entries.filter(o => o.pos !== 1) : entries.filter(o => o !== r);
+      if (opps.length) {
+        const avg = opps.reduce((s, o) => s + o.elo, 0) / opps.length;
+        const high = Math.max(...opps.map(o => o.elo));
+        const bonus = Math.round((avg + high) / 2 * FIRST_WIN_MULT);
+        change += bonus;
+        why += ` · +${bonus} first win (avg ${Math.round(avg)}, highest ${high})`;
+      }
+    }
+
+    return { change, why };
+  });
+
+  // Solos: 2nd place can never gain more than 3/4 of what 1st place gains
+  if (!duo) {
+    const i1 = entries.findIndex(o => o.pos === 1), i2 = entries.findIndex(o => o.pos === 2);
+    if (i1 >= 0 && i2 >= 0 && results[i1].change > 0) {
+      const cap = Math.round(results[i1].change * 3 / 4);
+      if (results[i2].change > cap) { results[i2].change = cap; results[i2].why += ` · capped at 3/4 of 1st place`; }
+    }
+  }
+
+  // can't go below 0 Elo
+  results.forEach((x, i) => { if (x.change < 0) x.change = -Math.min(-x.change, entries[i].elo) || 0; });
+  return results;
+}
 
 let eloMode = null;
 
@@ -296,164 +441,21 @@ function recalcElo() {
     r.pos = Number(r.posV);
   }
 
-  const gapList = filled.map(r => ({ id: r.id, pos: r.pos, pts: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10) }));
+  const results = eloChanges(
+    filled.map(r => ({
+      elo: r.elo, pos: r.pos, wins: n0(viewOf(r.p).games_won),
+      streak: n0(viewOf(r.p).game_streak), lossStreak: n0(viewOf(r.p).game_loss_streak),
+      perf: r.perfV === "" ? 0 : parseInt(r.perfV, 10),
+      imp: r.impV === "" ? 0 : parseInt(r.impV, 10),
+      pts: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10),
+    })),
+    "solo", mult);
 
-  for (const r of filled) {
-    const others = filled.filter(o => o !== r);
-
-    const perf = r.perfV === "" ? 0 : parseInt(r.perfV, 10);
-    const imp = r.impV === "" ? 0 : parseInt(r.impV, 10);
-    const pts = r.ptsV === "" ? 0 : parseInt(r.ptsV, 10);
-
-    const base = POS_BASE[r.pos];
-
-    /*
-      SOLOS FORMULA
-
-      1. Find the highest-rated opponent.
-      2. int_1 = highest opponent Elo - your Elo (absolute gap).
-      3. anchor = (highest opponent + your Elo + int_1) / 3.
-      4. Average the other opponents.
-      5. If your Elo is higher than ALL those opponents, subtract
-         their average. Otherwise, add their average.
-      6. Multiply by their average / 1000.
-
-      Example: remaining opponents 234 and 456:
-      average = (234 + 456) / 2 = 345
-      multiplier = 345 / 1000 = 0.345
-    */
-
-    const sortedOpponents = [...others].sort(
-      (a, b) => b.elo - a.elo
-    );
-
-    const highest = sortedOpponents[0]?.elo ?? r.elo;
-    const int_1 = Math.abs(highest - r.elo);
-    const anchor = (highest + r.elo + int_1) / 3;
-
-    const remaining = sortedOpponents.slice(1);
-
-    const remainingAverage = remaining.length
-      ? remaining.reduce((sum, o) => sum + o.elo, 0) / remaining.length
-      : 0;
-
-    const playerAboveRemaining =
-      remaining.length > 0 &&
-      remaining.every(o => r.elo > o.elo);
-
-    const opponentValue = playerAboveRemaining
-      ? anchor - remainingAverage
-      : anchor + remainingAverage;
-
-    const opponentMultiplier = opponentScaleOf(
-      remaining.map(o => o.elo)
-    );
-
-    const outcomeSign = r.pos === 1 ? 1 : -1;
-
-    const opponentAdjustment =
-      outcomeSign * opponentValue * opponentMultiplier;
-
-    let total = base + opponentAdjustment;
-
-    /*
-      Starter multiplier applies ONLY while games won is exactly 0.
-      Any previous win means no starter multiplier.
-    */
-    const stats = viewOf(r.p);
-    const gamesPlayed =
-      n0(stats.games_won) + n0(stats.games_lost);
-
-    const zeroUsed =
-      n0(stats.games_won) === 0 ? ZERO_MULT[r.pos] : null;
-
-    if (zeroUsed !== null)
-      total *= zeroUsed;
-
-    /* Predictions */
-    const perfM = predMultOf(perf);
-    const impM = predMultOf(imp);
-
-    const gaining = total > 0;
-    const losing = total < 0;
-
-    if (gaining)
-      total = total * perfM / impM;
-    else if (losing)
-      total = total / perfM * impM;
-
-    /* Streak multiplier: only boosts gains. Win streak or (pity) loss streak, +0.1 per game */
-    const winStreak = Math.max(0, n0(viewOf(r.p).game_streak));
-    const lossStreak = Math.max(0, n0(viewOf(r.p).game_loss_streak));
-    const streakCount = Math.max(winStreak, lossStreak);
-    const streakMult = gaining ? (10 + streakCount) / 10 : 1;
-    const streakWhy = winStreak >= lossStreak ? "win streak" : "loss streak";
-
-    /* Points multiplier */
-    const ptsMult = pointsMultOf(pts);
-
-    /* Rank decay */
-    const rankIdx = rankIndexOf(r.elo);
-
-    const rankMult = total > 0
-      ? Math.max(
-          RANK_MIN_MULT,
-          1 - rankIdx * RANK_DECAY
-        )
-      : 1;
-
-    total *=
-      streakMult *
-      ptsMult *
-      rankMult *
-      mult;
-
-    /* Points gap: multiplies gains, divides losses (so losses get smaller, not bigger) */
-    const gapMult = pointsGapMultOf(gapList, gapList.find(g => g.id === r.id));
-    const gapGain = total > 0;
-    if (gapMult !== 1) total = total > 0 ? total * gapMult : total < 0 ? total / gapMult : total;
-
-    let change = Math.round(total) || 0;
-
-    if (change < 0)
-      change = -Math.min(-change, r.elo);
-
-    r.change = change;
-
-    $(`e${r.i}_calc`).textContent =
-      change > 0
-        ? "+" + change
-        : change === 0
-          ? "+0"
-          : String(change);
-
-    $(`e${r.i}_why`).textContent =
-      `base ${sgn(base)} · opponent formula ${sgn(Math.round(opponentAdjustment))} (×${opponentMultiplier.toFixed(3)})` +
-      (perf > 0 && (gaining || losing)
-        ? ` · ${gaining ? "×" : "÷"}${perfM.toFixed(1)} (perfect)`
-        : "") +
-      (imp > 0 && (gaining || losing)
-        ? ` · ${gaining ? "÷" : "×"}${impM.toFixed(1)} (imperfect)`
-        : "") +
-      (rankMult !== 1
-        ? ` · ×${rankMult.toFixed(2)} (rank)`
-        : "") +
-      (zeroUsed !== null
-        ? ` · ×${zeroUsed} (0 wins)`
-        : "") +
-      (streakMult !== 1
-        ? ` · ×${streakMult.toFixed(1)} (${streakWhy})`
-        : "") +
-      (pts > 0
-        ? ` · ×${ptsMult.toFixed(3)} (points)`
-        : "") +
-      (gapMult !== 1
-        ? ` · ${gapGain ? "×" : "÷"}${gapMult.toFixed(2)} (points gap)`
-        : "") +
-      (mult !== 1
-        ? ` · ×${mult} (manual)`
-        : "");
-  }
+  filled.forEach((r, i) => {
+    r.change = results[i].change;
+    $(`e${r.i}_calc`).textContent = r.change > 0 ? "+" + r.change : r.change === 0 ? "+0" : String(r.change);
+    $(`e${r.i}_why`).textContent = results[i].why;
+  });
 
   eloResult = filled.map(r => ({
     id: r.id,
@@ -531,153 +533,19 @@ function recalcDuo() {
   for (const r of rows)
     r.elo = Math.max(netOf(r.p), 0);
 
-  const avg = (t) => {
-    const m = rows.filter(r => r.team === t);
-    return m.reduce((s, r) => s + r.elo, 0) / m.length;
-  };
+  const results = eloChanges(rows.map(r => ({
+    elo: r.elo, pos: r.pos, wins: n0(viewOf(r.p).games_won),
+    streak: n0(viewOf(r.p).game_streak), lossStreak: n0(viewOf(r.p).game_loss_streak),
+    perf: r.perfV === "" ? 0 : parseInt(r.perfV, 10),
+    imp: r.impV === "" ? 0 : parseInt(r.impV, 10),
+    pts: r.ptsV === "" ? 0 : parseInt(r.ptsV, 10),
+  })), "duo", mult);
 
-  const teamAvg = [avg(0), avg(1)];
-
-  for (const r of rows) {
-    const won = r.team === 0;
-    const A = teamAvg[r.team];
-    const B = teamAvg[1 - r.team];
-
-    const perf = r.perfV === "" ? 0 : parseInt(r.perfV, 10);
-    const imp = r.impV === "" ? 0 : parseInt(r.impV, 10);
-    const pts = r.ptsV === "" ? 0 : parseInt(r.ptsV, 10);
-
-    const base = won ? DUO_BASE_WIN : -DUO_BASE_LOSS;
-
-    /*
-      DUOS FORMULA
-
-      1. Get the two opposing players' Elo ratings.
-      2. Start with the higher opponent Elo.
-      3. If your Elo is higher than the lower opponent, subtract it.
-         Otherwise, add it.
-      4. Divide that result by 2.
-      5. Multiply by the average of the two opponent Elos / 1000.
-    */
-
-    const opposingPlayers = rows.filter(
-      o => o.team !== r.team
-    );
-
-    const opposingRatings = opposingPlayers
-      .map(o => o.elo)
-      .sort((a, b) => b - a);
-
-    const highOpponent = opposingRatings[0] ?? 0;
-    const lowOpponent = opposingRatings[1] ?? 0;
-
-    const duoValue =
-      (highOpponent + (r.elo > lowOpponent
-        ? -lowOpponent
-        : lowOpponent)) / 2;
-
-    const opponentMultiplier =
-      opponentScaleOf(opposingRatings);
-
-    const opponentAdjustment =
-      (won ? 1 : -1) *
-      duoValue *
-      opponentMultiplier;
-
-    let total = base + opponentAdjustment;
-
-    /* Winners cannot lose Elo; losers cannot gain Elo. */
-    total = won
-      ? Math.max(total, 0)
-      : Math.min(total, 0);
-
-    /* Starter multiplier only while games won is exactly 0. */
-    const stats = viewOf(r.p);
-    const gamesPlayed =
-      n0(stats.games_won) + n0(stats.games_lost);
-
-    const zeroUsed =
-      n0(stats.games_won) === 0 ? ZERO_MULT[r.pos] : null;
-
-    if (zeroUsed !== null)
-      total *= zeroUsed;
-
-    /* Predictions */
-    const perfM = predMultOf(perf);
-    const impM = predMultOf(imp);
-
-    const gaining = total > 0;
-    const losing = total < 0;
-
-    if (gaining)
-      total = total * perfM / impM;
-    else if (losing)
-      total = total / perfM * impM;
-
-    /* Streak multiplier: only boosts gains. Win streak or (pity) loss streak, +0.1 per game */
-    const winStreak = Math.max(0, n0(viewOf(r.p).game_streak));
-    const lossStreak = Math.max(0, n0(viewOf(r.p).game_loss_streak));
-    const streakCount = Math.max(winStreak, lossStreak);
-    const streakMult = gaining ? (10 + streakCount) / 10 : 1;
-    const streakWhy = winStreak >= lossStreak ? "win streak" : "loss streak";
-
-    /* Points multiplier */
-    const ptsMult = pointsMultOf(pts);
-
-    /* Rank decay */
-    const rankIdx = rankIndexOf(r.elo);
-
-    const rankMult = total > 0
-      ? Math.max(
-          RANK_MIN_MULT,
-          1 - rankIdx * RANK_DECAY
-        )
-      : 1;
-
-    total *=
-      streakMult *
-      ptsMult *
-      rankMult *
-      mult;
-
-    let change = Math.round(total) || 0;
-
-    if (change < 0)
-      change = -Math.min(-change, r.elo);
-
-    r.change = change;
-
-    $(`e${r.i}_calc`).textContent =
-      change > 0
-        ? "+" + change
-        : change === 0
-          ? "+0"
-          : String(change);
-
-    $(`e${r.i}_why`).textContent =
-      `team ${Math.round(A)} vs ${Math.round(B)} · base ${sgn(base)} · opponent formula ${sgn(Math.round(opponentAdjustment))} (×${opponentMultiplier.toFixed(3)})` +
-      (perf > 0 && (gaining || losing)
-        ? ` · ${gaining ? "×" : "÷"}${perfM.toFixed(1)} (perfect)`
-        : "") +
-      (imp > 0 && (gaining || losing)
-        ? ` · ${gaining ? "÷" : "×"}${impM.toFixed(1)} (imperfect)`
-        : "") +
-      (rankMult !== 1
-        ? ` · ×${rankMult.toFixed(2)} (rank)`
-        : "") +
-      (zeroUsed !== null
-        ? ` · ×${zeroUsed} (0 wins)`
-        : "") +
-      (streakMult !== 1
-        ? ` · ×${streakMult.toFixed(1)} (${streakWhy})`
-        : "") +
-      (pts > 0
-        ? ` · ×${ptsMult.toFixed(3)} (points)`
-        : "") +
-      (mult !== 1
-        ? ` · ×${mult} (manual)`
-        : "");
-  }
+  rows.forEach((r, i) => {
+    r.change = results[i].change;
+    $(`e${r.i}_calc`).textContent = r.change > 0 ? "+" + r.change : r.change === 0 ? "+0" : String(r.change);
+    $(`e${r.i}_why`).textContent = results[i].why;
+  });
 
   eloResult = rows.map(r => ({
     id: r.id,
