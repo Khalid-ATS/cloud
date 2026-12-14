@@ -44,7 +44,7 @@ const WIN_MULT = 1.2;
 const LOSS_DIV = 2;
 const POS_MULT = { 1: 4, 2: 3, 3: 2, 4: 1 };   // Solos only
 const FIRST_WIN_MULT = 2;
-const ALL_ZERO_WIN = 200;
+const ALL_ZERO_WIN = 480;
 const FOURTH_LOSS_PCT = 0.10;
 
 // entries: [{ elo, pos, pts, wins }]  elo and wins = values BEFORE the game. Duos: pos 1 = won team, pos 2 = lost team.
