@@ -35,6 +35,8 @@ const opponentStrengthOf = (avgOpp, elo) =>
      gain = round( max(average Elo of the players BELOW you - your Elo, 0) x WIN_MULT x manual x position multiplier x opponent strength )
      result = gain - loss.  2nd place's gain can never be more than 3/4 of 1st place's gain.
    SOLOS 4th place never gains and always loses at least FOURTH_LOSS_PCT of their own Elo.
+   GAIN CAP: after all the multipliers, a gain can never be more than MAX_GAIN_PCT x (highest Elo in the game) x manual multiplier.
+   (The first-win bonus and the all-zero win are not capped.)
 
    Solos only: position multiplier (POS_MULT) and the points-gap multiplier for 1st/2nd.
    Then, for everyone (Solos and Duos): predictions, streak (gains only) and points multiply the result, same as before.
@@ -46,6 +48,7 @@ const POS_MULT = { 1: 4, 2: 3, 3: 2, 4: 1 };   // Solos only
 const FIRST_WIN_MULT = 0.5;
 const ALL_ZERO_WIN = 240;
 const FOURTH_LOSS_PCT = 0.10;
+const MAX_GAIN_PCT = 0.25;   // one game can never give more than this share of the HIGHEST Elo in that game (scaled by the manual multiplier)
 
 // entries: [{ elo, pos, pts, wins }]  elo and wins = values BEFORE the game. Duos: pos 1 = won team, pos 2 = lost team.
 // Returns [{ change, why }] in the same order.
@@ -127,6 +130,14 @@ function eloChanges(entries, mode, mult) {
         const gained = change > 0;
         change = Math.round(gained ? change * gapMult : change / gapMult);
         why += ` · ${gained ? "×" : "÷"}${gapMult.toFixed(2)} (points gap)`;
+      }
+    }
+
+    if (!allZero && change > 0) {
+      const cap = Math.round(Math.max(...entries.map(o => o.elo)) * MAX_GAIN_PCT * mult);
+      if (change > cap) {
+        change = cap;
+        why += ` · capped at ${MAX_GAIN_PCT * 100}% of the highest Elo in the game (${cap})`;
       }
     }
 
