@@ -86,6 +86,13 @@ function eloChanges(entries, mode, mult) {
         : `no lower-Elo opponent above you`;
       if (posM !== 1) why += ` · ×${posM} (position)`;
 
+      /* Cap the BASE loss at your own Elo BEFORE predictions/points are applied.
+         Otherwise the "can't go below 0" floor hides the multipliers (e.g. 420 / 1.26 = 333 still gets floored to your whole Elo). */
+      if (loss > r.elo) {
+        loss = r.elo;
+        why += ` · base loss capped at your Elo (${r.elo})`;
+      }
+
       let gain = 0;
       if (!duo) {
         if (r.pos === 4) {
