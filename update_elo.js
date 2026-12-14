@@ -35,10 +35,11 @@ const opponentStrengthOf = (avgOpp, elo) =>
      gain = round( max(average Elo of the players BELOW you - your Elo, 0) x WIN_MULT x manual x position multiplier x opponent strength )
      result = gain - loss.  2nd place's gain can never be more than 3/4 of 1st place's gain.
    SOLOS 4th place never gains and always loses at least FOURTH_LOSS_PCT of their own Elo.
-   ORDER: base gain/loss x position (Solos) x points gap (Solos, 1st/2nd) -> GAIN CAP (a gain can't be more than MAX_GAIN_PCT x highest Elo in the game x manual multiplier)
+   ORDER: base gain/loss x position (Solos) -> GAIN CAP (a gain can't be more than MAX_GAIN_PCT x highest Elo in the game x manual multiplier)
           -> THEN x WIN_MULT (winners), predictions, streak (gains only) and points -> first-win bonus added at the end.
 
-   Solos only: position multiplier (POS_MULT) and the points-gap multiplier for 1st/2nd.
+   Solos only: position multiplier (POS_MULT).
+   Only YOUR OWN points count (points multiplier). Other players' points never change your Elo; their Elo (going into the game) does.
    You can never go below 0 Elo.
 */
 const WIN_MULT = 1.2;
@@ -102,17 +103,7 @@ function eloChanges(entries, mode, mult) {
       change = gain - loss;
     }
 
-    /* 1) Points gap (Solos, 1st and 2nd place) */
-    if (!duo) {
-      const gapMult = pointsGapMultOf(entries, r);
-      if (gapMult !== 1 && change !== 0) {
-        const gained = change > 0;
-        change = Math.round(gained ? change * gapMult : change / gapMult);
-        why += ` · ${gained ? "×" : "÷"}${gapMult.toFixed(2)} (points gap)`;
-      }
-    }
-
-    /* 2) Cap */
+    /* 1) Cap */
     if (!allZero && change > 0) {
       const cap = Math.round(Math.max(...entries.map(o => o.elo)) * MAX_GAIN_PCT * mult);
       if (change > cap) {
@@ -121,7 +112,7 @@ function eloChanges(entries, mode, mult) {
       }
     }
 
-    /* 3) After the cap: WIN_MULT (winners), predictions, streak (gains only), points */
+    /* 2) After the cap: WIN_MULT (winners), predictions, streak (gains only), points */
     const nz = change !== 0;
     const gaining = change > 0;
     const losing = change < 0;
@@ -193,19 +184,6 @@ const netOf = (p) =>
 const sgn = (x) => (x > 0 ? "+" : "") + x;
 
 const pointsMultOf = (pts) => 1 + pts / 1000;
-
-/* Solos points-gap multiplier.
-   Compare your points with the average points of everyone who finished BELOW you.
-   Gap = |your points - that average|, multiplier = 1 + gap / 100.
-   Example: 1st 90, others 60/40/20 -> avg 40 -> gap 50 -> x1.50.
-   Only 1st and 2nd place get it. 3rd and 4th place always get x1. */
-function pointsGapMultOf(entries, me) {
-  if (me.pos !== 1 && me.pos !== 2) return 1;   // only 1st and 2nd get this multiplier
-  const below = entries.filter(o => o.pos > me.pos);
-  if (!below.length) return 1;
-  const avg = below.reduce((s, o) => s + o.pts, 0) / below.length;
-  return 1 + Math.abs(me.pts - avg) / 100;
-}
 
 /* ---------- Opening ---------- */
 function openElo() {
