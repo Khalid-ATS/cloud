@@ -7,6 +7,8 @@ let gtFilter = "all";      // all | solo | duo
 let gtCount = 30;          // how many games are shown before "Show more"
 let gtCur = null;          // the game open in the popup
 let gtEd = null;           // the edit form's state while editing
+let gtStatus = "";         // message under the Refresh All Games button
+let gtBusy = false;        // true while a refresh is running
 
 const gtEl = (tag, cls, text) => {
   const e = document.createElement(tag);
@@ -116,6 +118,20 @@ function gtRender() {
   trio.type = "button";
   trio.disabled = true;
   seg.append(trio);
+
+  const bar = $("gtAdminBar");
+  if (bar) {
+    bar.innerHTML = "";
+    if (adminPassword) {
+      const all = gtEl("button", "btn", gtBusy ? "Refreshing…" : "Refresh All Games");
+      all.type = "button";
+      all.disabled = gtBusy;
+      all.title = "Recalculate every game with the current Elo formula";
+      all.onclick = gtRefreshAll;
+      bar.append(all);
+      if (gtStatus) bar.append(gtEl("div", "note", gtStatus));
+    }
+  }
 
   $("gtMore").classList.add("hidden");
   if (gtLoading && !gtGames.length) { list.innerHTML = `<div class="empty">Loading games…</div>`; return; }
@@ -229,6 +245,11 @@ function gtShowView() {
     const del = gtEl("button", "btn danger", "Delete Game");
     del.onclick = gtDelete;
     act.append(del);
+    const rf = gtEl("button", "btn secondary", "Refresh Game");
+    rf.id = "gtRefreshBtn";
+    rf.title = "Recalculate this game with the current Elo formula";
+    rf.onclick = gtRefreshOne;
+    act.append(rf);
     const edit = gtEl("button", "btn", "Edit Game");
     edit.disabled = !g.editable;
     edit.onclick = gtShowEdit;
@@ -454,6 +475,217 @@ async function gtSave() {
     $("gameErr").textContent = "Save failed: " + (e.message || e);
     save.disabled = false;
     save.textContent = "Save Changes";
+  }
+}
+
+
+/* ---------- Refresh Game: redo saved games with the CURRENT Elo formula ---------- */
+const GH_ALLKEYS = [...STAT_KEYS, ...LOSS_KEYS];
+const ghSameStats = (a, b) => !!a && !!b && GH_ALLKEYS.every(k => n0(a[k]) === n0(b[k]));
+const ghSameMeta = (a, b) => !!a && !!b && ["position", "perfect", "imperfect", "points", "mult"].every(k => Number(a[k]) === Number(b[k]));
+
+// Pure planning step (no database calls). rows = every elo_history row, oldest first.
+// onlyKey = refresh just that game (its later games keep their own Elo changes);
+// onlyKey undefined = refresh EVERY game in order, each one using the Elo its players really had going into it.
+// Returns { patches, writes: [{ id, mode, stats }], report: [{ key, who: [{ id, from, to }] }], recomputed, skipped }.
+function gtPlanRefresh(rows, playerList, onlyKey) {
+  const prevOf = new Map(), last = new Map();
+  for (const r of rows) {
+    const k = r.player_id + "|" + r.mode;
+    prevOf.set(r.id, last.get(k) || null);
+    last.set(k, r);
+  }
+  const groups = new Map();
+  for (const r of rows) {
+    if (r.source !== "game") continue;
+    const gk = r.game_id || (r.mode + "|" + r.played_at);
+    if (!groups.has(gk)) groups.set(gk, { key: gk, mode: r.mode, rows: [] });
+    groups.get(gk).rows.push(r);
+  }
+
+  const st = new Map();   // player|mode -> { state, dirty }   dirty = an earlier game of theirs was changed, so later games must be replayed
+  const stOf = (k) => { if (!st.has(k)) st.set(k, { state: null, dirty: false, frozen: false }); return st.get(k); };
+  const patches = new Map();
+  const report = [];
+  const done = new Set();
+  let recomputed = 0, skipped = 0;
+
+  for (const r of rows) {
+    if (done.has(r.id)) continue;
+    if (r.source !== "game") {               // manual edit from Update Info: an exact snapshot, keep it
+      const s = stOf(r.player_id + "|" + r.mode);
+      if (r.stats_after) { s.state = ghClean(r.stats_after); s.dirty = false; s.frozen = false; }
+      continue;
+    }
+    const g = groups.get(r.game_id || (r.mode + "|" + r.played_at));
+    g.rows.forEach(x => done.add(x.id));
+    const want = onlyKey === undefined || onlyKey === g.key;
+
+    // Can this game be recalculated?
+    let ok = want;
+    const ms = g.rows.map(row => {
+      const s = stOf(row.player_id + "|" + row.mode);
+      const meta = row.stats_after && row.stats_after._game;
+      const d = ghDelta(row, prevOf.get(row.id));
+      const won = d.games_won > 0;
+      let pos = meta && meta.position ? Number(meta.position) : null;
+      if (pos === null) pos = g.mode === "duo" ? (won ? 1 : 2) : (won ? 1 : null);
+      const b = s.dirty && s.state ? { ...s.state } : (row.stats_before ? ghClean(row.stats_before) : null);
+      if (!b || !row.stats_after || pos === null || s.frozen || !playerList.find(x => x.id === row.player_id)) ok = false;
+      return { row, s, meta, d, pos, b };
+    });
+
+    if (ok) {
+      recomputed++;
+      const mult = ms.map(m => m.meta && Number(m.meta.mult) > 0 ? Number(m.meta.mult) : 1).find(x => x !== 1) || 1;
+      const inp = ms.map(m => ({
+        perf: m.meta ? n0(m.meta.perfect) : n0(m.d.perfect_predictions),
+        imp: m.meta ? n0(m.meta.imperfect) : n0(m.d.imperfect_predictions),
+        pts: m.meta ? n0(m.meta.points) : n0(m.d.career_points),
+      }));
+      const res = eloChanges(ms.map((m, i) => ({
+        elo: ghElo(m.b), wins: n0(m.b.games_won), streak: n0(m.b.game_streak), lossStreak: n0(m.b.game_loss_streak),
+        pos: m.pos, ...inp[i],
+      })), g.mode, mult);
+
+      const who = [];
+      ms.forEach((m, i) => {
+        const change = res[i].change;
+        const won = m.pos === 1;
+        const d = {
+          games_won: won ? 1 : 0, games_lost: won ? 0 : 1,
+          gross_elo_earned: Math.max(change, 0), gross_elo_lost: Math.max(-change, 0),
+          perfect_predictions: inp[i].perf, imperfect_predictions: inp[i].imp, career_points: inp[i].pts,
+        };
+        const a = ghStep(m.b, d);
+        const newMeta = { position: m.pos, perfect: inp[i].perf, imperfect: inp[i].imp, points: inp[i].pts, mult };
+        const oldBefore = m.row.stats_before ? ghElo(m.row.stats_before) : 0;
+        const oldChange = n0(m.row.elo) - oldBefore;
+        const newChange = ghElo(a) - ghElo(m.b);
+        if (oldChange !== newChange) who.push({ id: m.row.player_id, from: oldChange, to: newChange });
+
+        const sameAfter = ghSameStats(a, m.row.stats_after);
+        const same = sameAfter && ghSameStats(m.b, m.row.stats_before) && ghSameMeta(newMeta, m.meta) && n0(m.row.elo) === ghElo(a);
+        if (!same) patches.set(m.row.id, { id: m.row.id, elo: ghElo(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: m.b, stats_after: { ...a, _game: newMeta } });
+        m.s.state = a;
+        m.s.dirty = !sameAfter;
+      });
+      if (who.length) report.push({ key: g.key, who });
+      continue;
+    }
+
+    if (want) skipped++;
+    // Not recalculated: keep this game as it was (but if an earlier game of the player changed, shift it on top of that)
+    for (const m of ms) {
+      const s = m.s;
+      if (!s.dirty) {
+        if (m.row.stats_after) s.state = ghClean(m.row.stats_after); else s.frozen = true;
+        continue;
+      }
+      if (s.frozen || !s.state) continue;
+      const b = { ...s.state };
+      const a = ghStep(b, m.d);
+      const gm = m.row.stats_after && m.row.stats_after._game;
+      patches.set(m.row.id, { id: m.row.id, elo: ghElo(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: gm ? { ...a, _game: gm } : a });
+      s.state = a;
+    }
+  }
+
+  // Players whose totals changed
+  const writes = [];
+  for (const [k, s] of st) {
+    if (!s.dirty || !s.state) continue;
+    const [id, mode] = k.split("|");
+    const p = playerList.find(x => x.id === id);
+    if (!p) continue;
+    if (!ghSameStats(s.state, ghStats(p, mode))) writes.push({ id, mode, stats: s.state });
+  }
+  return { patches: [...patches.values()], writes, report, recomputed, skipped };
+}
+
+async function gtLoadAllRows() {
+  const rows = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await db.from("elo_history").select(GH_COLS)
+      .order("played_at", { ascending: true }).order("id", { ascending: true })
+      .range(from, from + 999);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < 1000) break;
+    from += 1000;
+  }
+  return rows;
+}
+
+// Runs the refresh and saves it. Returns the plan (so the caller can show what changed).
+async function gtRunRefresh(onlyKey) {
+  const rows = await gtLoadAllRows();
+  const plan = gtPlanRefresh(rows, players, onlyKey);
+
+  for (let i = 0; i < plan.patches.length; i += 300) {
+    const res = await db.rpc("delete_game_entries", { p_password: adminPassword, p_delete_ids: [], p_patch: plan.patches.slice(i, i + 300) });
+    if (res.error) throw res.error;
+  }
+  for (const w of plan.writes) {
+    const p = players.find(x => x.id === w.id);
+    const res = await ghWriteStats(p, w.mode, w.stats);
+    if (res.error) {
+      await loadPlayers();
+      throw new Error("The games were updated in the history, but " + p.display_name + "'s totals could not be saved (" + res.error.message + "). Press Refresh again to retry.");
+    }
+  }
+  lcCache.clear();
+  await loadPlayers();
+  gtLoaded = false;
+  await gtLoad();
+  return plan;
+}
+
+const gtNameOf = (id) => (players.find(x => x.id === id) || {}).display_name || ("Player #" + id);
+const gtSummary = (plan) => {
+  const n = plan.report.length;
+  let t = n === 0
+    ? "Everything already matches the current Elo formula. Nothing changed."
+    : "Refreshed " + plan.recomputed + " game" + (plan.recomputed === 1 ? "" : "s") + ": " + n + " had different Elo with the current formula. Stats, rankings and the line chart are updated.";
+  if (plan.skipped) t += " " + plan.skipped + " old game" + (plan.skipped === 1 ? " was" : "s were") + " skipped (no detailed history saved, so it can't be recalculated).";
+  return t;
+};
+
+async function gtRefreshAll() {
+  if (!confirm("Recalculate EVERY game with the current Elo formula, in order, and update all players' Elo, stats, rankings and the line chart?\n\nElo Changes that you typed by hand in Edit Game will be replaced by the formula's result. This can't be reversed.")) return;
+  gtStatus = "Refreshing all games… this can take a moment.";
+  gtBusy = true;
+  gtRender();
+  try {
+    const plan = await gtRunRefresh();
+    gtStatus = gtSummary(plan);
+  } catch (e) {
+    gtStatus = "Refresh failed: " + (e.message || e);
+  }
+  gtBusy = false;
+  gtRender();
+}
+
+async function gtRefreshOne() {
+  const g = gtCur;
+  if (!confirm("Recalculate Game Number #" + g.number + " with the current Elo formula?\n\nAn Elo Change typed by hand in Edit Game is replaced by the formula's result. The players' later games keep their own Elo changes (use Refresh All Games on the Game History page to recalculate everything in order).")) return;
+  $("gameErr").textContent = "";
+  const btn = $("gtRefreshBtn");
+  if (btn) { btn.disabled = true; btn.textContent = "Refreshing…"; }
+  try {
+    const plan = await gtRunRefresh(g.key);
+    const again = gtGames.find(x => x.key === g.key);
+    if (again) { gtCur = again; gtEd = null; gtShowView(); }
+    const rep = plan.report.find(x => x.key === g.key);
+    $("gameMsg").textContent = plan.skipped
+      ? "This game can't be recalculated (it was saved before detailed history existed, or a player no longer exists)."
+      : rep
+        ? "Refreshed. " + rep.who.map(w => gtNameOf(w.id) + " " + ghSigned(w.from) + " → " + ghSigned(w.to)).join(", ") + "."
+        : "Already matches the current Elo formula. Nothing changed.";
+  } catch (e) {
+    $("gameErr").textContent = "Refresh failed: " + (e.message || e);
+    if (btn) { btn.disabled = false; btn.textContent = "Refresh Game"; }
   }
 }
 
