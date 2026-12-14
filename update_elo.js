@@ -39,7 +39,7 @@ const opponentStrengthOf = (avgOpp, elo) =>
           -> THEN x WIN_MULT (winners), predictions, streak (gains only) and points -> first-win bonus added at the end.
 
    Solos only: position multiplier (POS_MULT).
-   Only YOUR OWN points count (points multiplier). Other players' points never change your Elo; their Elo (going into the game) does.
+   Only YOUR OWN points count (points multiplier: multiplies gains, divides losses). Other players' points never change your Elo; their Elo (going into the game) does.
    You can never go below 0 Elo.
 */
 const WIN_MULT = 1.2;
@@ -135,9 +135,9 @@ function eloChanges(entries, mode, mult) {
     if (nz && streakMult !== 1) why += ` · ×${streakMult} (${(r.streak || 0) >= (r.lossStreak || 0) ? "win streak" : "loss streak"})`;
 
     const ptsMult = pointsMultOf(r.pts || 0);
-    if (nz && ptsMult !== 1) why += ` · ×${ptsMult.toFixed(3)} (points)`;
+    if (nz && ptsMult !== 1) why += ` · ${losing ? "÷" : "×"}${ptsMult.toFixed(3)} (points)`;
 
-    change = Math.round(total * streakMult * ptsMult) || 0;
+    change = Math.round(losing ? total * streakMult / ptsMult : total * streakMult * ptsMult) || 0;
 
     if (mult !== 1) why += ` · ×${mult} (manual)`;
 
