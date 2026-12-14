@@ -35,11 +35,10 @@ const opponentStrengthOf = (avgOpp, elo) =>
      gain = round( max(average Elo of the players BELOW you - your Elo, 0) x WIN_MULT x manual x position multiplier x opponent strength )
      result = gain - loss.  2nd place's gain can never be more than 3/4 of 1st place's gain.
    SOLOS 4th place never gains and always loses at least FOURTH_LOSS_PCT of their own Elo.
-   GAIN CAP: after all the multipliers, a gain can never be more than MAX_GAIN_PCT x (highest Elo in the game) x manual multiplier.
-   (The first-win bonus and the all-zero win are not capped.)
+   ORDER: base gain/loss x position (Solos) x points gap (Solos, 1st/2nd) -> GAIN CAP (a gain can't be more than MAX_GAIN_PCT x highest Elo in the game x manual multiplier)
+          -> THEN x WIN_MULT (winners), predictions, streak (gains only) and points -> first-win bonus added at the end.
 
    Solos only: position multiplier (POS_MULT) and the points-gap multiplier for 1st/2nd.
-   Then, for everyone (Solos and Duos): predictions, streak (gains only) and points multiply the result, same as before.
    You can never go below 0 Elo.
 */
 const WIN_MULT = 1.2;
@@ -71,8 +70,8 @@ function eloChanges(entries, mode, mult) {
         const diff = Math.max(sum - r.elo, 0);
         const half = opps.length ? Math.round(diff / opps.length) : 0;
         const rel = opps.length ? opponentStrengthOf(sum / opps.length, r.elo) : 1;
-        change = Math.round(half * WIN_MULT * mult * posM * rel);
-        why = `opponents ${sum} - you ${r.elo} = ${diff} ÷ ${opps.length} = ${half} · ×${WIN_MULT}`;
+        change = Math.round(half * mult * posM * rel);
+        why = `opponents ${sum} - you ${r.elo} = ${diff} ÷ ${opps.length} = ${half}`;
         if (posM !== 1) why += ` · ×${posM} (position)`;
         if (change !== 0 && rel !== 1) why += ` · ×${rel.toFixed(2)} (opponent strength)`;
       }
@@ -103,27 +102,7 @@ function eloChanges(entries, mode, mult) {
       change = gain - loss;
     }
 
-    /* Predictions */
-    const nz = change !== 0;
-    const perfM = predMultOf(r.perf || 0);
-    const impM = predMultOf(r.imp || 0);
-    const gaining = change > 0;
-    const losing = change < 0;
-    if (gaining) change = change * perfM / impM;
-    else if (losing) change = change / perfM * impM;
-    if (nz && (perfM !== 1 || impM !== 1)) why += ` · ×${perfM}÷${impM} (predictions)`;
-
-    /* Streak: only boosts gains. Win streak or loss streak, +0.1 per game */
-    const streakCount = Math.max(0, r.streak || 0, r.lossStreak || 0);
-    const streakMult = gaining ? (10 + streakCount) / 10 : 1;
-    if (nz && streakMult !== 1) why += ` · ×${streakMult} (${(r.streak || 0) >= (r.lossStreak || 0) ? "win streak" : "loss streak"})`;
-
-    /* Points */
-    const ptsMult = pointsMultOf(r.pts || 0);
-    if (nz && ptsMult !== 1) why += ` · ×${ptsMult.toFixed(3)} (points)`;
-
-    change = Math.round(change * streakMult * ptsMult) || 0;
-
+    /* 1) Points gap (Solos, 1st and 2nd place) */
     if (!duo) {
       const gapMult = pointsGapMultOf(entries, r);
       if (gapMult !== 1 && change !== 0) {
@@ -133,6 +112,7 @@ function eloChanges(entries, mode, mult) {
       }
     }
 
+    /* 2) Cap */
     if (!allZero && change > 0) {
       const cap = Math.round(Math.max(...entries.map(o => o.elo)) * MAX_GAIN_PCT * mult);
       if (change > cap) {
@@ -140,6 +120,33 @@ function eloChanges(entries, mode, mult) {
         why += ` · capped at ${MAX_GAIN_PCT * 100}% of the highest Elo in the game (${cap})`;
       }
     }
+
+    /* 3) After the cap: WIN_MULT (winners), predictions, streak (gains only), points */
+    const nz = change !== 0;
+    const gaining = change > 0;
+    const losing = change < 0;
+    let total = change;
+
+    if (won && gaining && !allZero) {
+      total *= WIN_MULT;
+      why += ` · ×${WIN_MULT}`;
+    }
+
+    const perfM = predMultOf(r.perf || 0);
+    const impM = predMultOf(r.imp || 0);
+    if (gaining) total = total * perfM / impM;
+    else if (losing) total = total / perfM * impM;
+    if (nz && (perfM !== 1 || impM !== 1)) why += ` · ×${perfM}÷${impM} (predictions)`;
+
+    /* Streak: only boosts gains. Win streak or loss streak, +0.1 per game */
+    const streakCount = Math.max(0, r.streak || 0, r.lossStreak || 0);
+    const streakMult = gaining ? (10 + streakCount) / 10 : 1;
+    if (nz && streakMult !== 1) why += ` · ×${streakMult} (${(r.streak || 0) >= (r.lossStreak || 0) ? "win streak" : "loss streak"})`;
+
+    const ptsMult = pointsMultOf(r.pts || 0);
+    if (nz && ptsMult !== 1) why += ` · ×${ptsMult.toFixed(3)} (points)`;
+
+    change = Math.round(total * streakMult * ptsMult) || 0;
 
     if (mult !== 1) why += ` · ×${mult} (manual)`;
 
