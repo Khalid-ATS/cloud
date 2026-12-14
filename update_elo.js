@@ -15,15 +15,15 @@ const opponentScaleOf = (ratings) =>
     ? (ratings.reduce((sum, elo) => sum + elo, 0) / ratings.length) / 1000
     : 0;
 
-/* Opponent strength: scales gains. Equal Elo = x1, weaker opponents = less (down to x0), stronger opponents = more (up to x2) */
+/* Opponent strength: only REDUCES gains. x1 against equal or stronger opponents, less against weaker ones (down to x0) */
 const opponentStrengthOf = (avgOpp, elo) =>
-  avgOpp + elo === 0 ? 1 : (2 * avgOpp) / (avgOpp + elo);
+  avgOpp + elo === 0 ? 1 : Math.min(1, (2 * avgOpp) / (avgOpp + elo));
 
 /* ================= NEW ELO SYSTEM (Solos and Duos) =================
    WINNER (position 1, or the winning team in Duos):
      half = round( max(opponents' Elo added together - your Elo, 0) / number of opponents )
      gain = round( half x WIN_MULT x manual multiplier x position multiplier (Solos) x opponent strength )
-     opponent strength = 2 x (average opponent Elo) / (average opponent Elo + your Elo)   (x1 when equal, less vs weaker players, more vs stronger)
+     opponent strength = 2 x (average opponent Elo) / (average opponent Elo + your Elo)   (never more than x1: x1 vs equal or stronger players, less vs weaker players)
      First win (0 wins before this game): bonus ADDED = round( (average opp Elo + highest opp Elo) / 2 x FIRST_WIN_MULT )
      If EVERYONE in the game has 0 Elo: the winner gets ALL_ZERO_WIN.
 
@@ -43,8 +43,8 @@ const opponentStrengthOf = (avgOpp, elo) =>
 const WIN_MULT = 1.2;
 const LOSS_DIV = 2;
 const POS_MULT = { 1: 4, 2: 3, 3: 2, 4: 1 };   // Solos only
-const FIRST_WIN_MULT = 2;
-const ALL_ZERO_WIN = 480;
+const FIRST_WIN_MULT = 0.5;
+const ALL_ZERO_WIN = 240;
 const FOURTH_LOSS_PCT = 0.10;
 
 // entries: [{ elo, pos, pts, wins }]  elo and wins = values BEFORE the game. Duos: pos 1 = won team, pos 2 = lost team.
