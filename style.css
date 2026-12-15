@@ -33,7 +33,6 @@ input.invalid, textarea.invalid { border-color: var(--danger); }
 .btn.danger { background: #5a2a2e; color: #ffb4b4; }
 .btn.danger:hover:not(:disabled) { background: #74343a; }
 
-/* Top bar */
 .topbar {
   display: flex; align-items: center; flex-wrap: wrap; gap: 18px;
   padding: 14px 24px; border-bottom: 1px solid var(--border);
@@ -56,7 +55,6 @@ input.invalid, textarea.invalid { border-color: var(--danger); }
 .topbar #search { width: 280px; max-width: 100%; border-radius: 999px; padding: 10px 18px; font-size: 14px; }
 .topbar #updateBtn { margin-left: auto; }
 
-/* Player Profiles grid */
 main {
   max-width: 1100px; margin: 0 auto; padding: 24px 20px 40px;
   display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px;
@@ -68,7 +66,6 @@ main {
 }
 .empty { color: var(--muted); grid-column: 1 / -1; text-align: center; padding: 40px; }
 
-/* Player Rankings */
 .page { max-width: 1250px; margin: 0 auto; padding: 28px 24px 50px; }
 .page-title { font-size: 30px; margin: 0 0 22px; }
 .filters { display: flex; flex-wrap: wrap; gap: 24px; margin-bottom: 22px; }
@@ -122,7 +119,6 @@ select:focus { border-color: var(--accent); }
 .bar { flex: 1; height: 6px; border-radius: 99px; background: #0d0d0f; overflow: hidden; min-width: 40px; }
 .bar i { display: block; height: 100%; border-radius: 99px; }
 
-/* Profile head: circle pfp on the left, info on the right */
 .p-head { display: flex; align-items: center; gap: 16px; }
 .p-info { min-width: 0; flex: 1; }
 .avatar {
@@ -135,7 +131,6 @@ select:focus { border-color: var(--accent); }
 .name { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
 .user { color: var(--muted); font-size: 14px; margin-top: 2px; overflow-wrap: anywhere; }
 
-/* Badge chips: icon + name inside a colored rounded rectangle (click for info) */
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .bicon { width: 16px; height: 16px; display: block; flex-shrink: 0; }
 .bicon.rank { width: 18px; height: 18px; }
@@ -152,7 +147,6 @@ select:focus { border-color: var(--accent); }
 .bchip-veteran   { background: rgba(155, 77, 255, .2);  border-color: rgba(168, 100, 255, .55); color: #c9a0ff; }
 .bchip-preseason { background: rgba(255, 255, 255, .14); border-color: rgba(255, 255, 255, .5);  color: #ffffff; }
 
-/* Elo rank chips (automatic) */
 .bchip-r0 { background: rgba(176, 112, 60, .2);  border-color: rgba(176, 112, 60, .55); color: #d49a63; }
 .bchip-r1 { background: rgba(170, 175, 185, .18); border-color: rgba(190, 195, 205, .5);  color: #cfd3da; }
 .bchip-r2 { background: rgba(200, 160, 30, .2);  border-color: rgba(200, 160, 30, .55); color: #d9b13b; }
@@ -160,7 +154,6 @@ select:focus { border-color: var(--accent); }
 .bchip-r4 { background: rgba(70, 150, 255, .2);  border-color: rgba(70, 150, 255, .55); color: #7db8ff; }
 .bchip-r5 { background: rgba(110, 110, 130, .22); border-color: rgba(140, 140, 160, .5); color: #c2c2cf; }
 
-/* Cloud Champion: rainbow icon, shiny */
 .shiny { position: relative; overflow: hidden; }
 .shiny::after {
   content: ""; position: absolute; top: 0; left: -60%; width: 40%; height: 100%;
@@ -196,7 +189,6 @@ select:focus { border-color: var(--accent); }
 .seasonal .cnt { color: var(--muted); font-weight: 500; }
 .seasonal-body { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 12px 12px; }
 
-/* Info box */
 .tip {
   position: fixed; z-index: 50; left: 0; top: 0; max-width: 240px;
   background: #000; color: #fff; border: 1px solid var(--border);
@@ -207,10 +199,8 @@ select:focus { border-color: var(--accent); }
 .tip span { color: #c9c9d1; }
 .tip.show { opacity: 1; }
 
-/* View Profile button */
 .btn.view { width: 100%; font-weight: 700; text-align: center; }
 
-/* Profile popup */
 #profileModal .modal { max-width: 580px; }
 .p-head.big .avatar { width: 96px; height: 96px; font-size: 40px; }
 
@@ -219,7 +209,6 @@ select:focus { border-color: var(--accent); }
 .about-text { font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .about-text.none { color: var(--muted); font-style: italic; }
 
-/* Category tags: ovals */
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
 .tab {
   background: var(--panel2); color: var(--text);
@@ -229,7 +218,6 @@ select:focus { border-color: var(--accent); }
 .tab:hover { border-color: var(--accent); }
 .tab.on { background: #4a4a56; border-color: var(--accent); }
 
-/* Stats: rounded rectangles */
 .stat-grid {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   gap: 10px; margin-top: 14px;
@@ -241,7 +229,6 @@ select:focus { border-color: var(--accent); }
 .stat-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .stat-value { font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
 
-/* Badge picker in Update Info (icons only, in colored squares) */
 .badges { display: inline-flex; align-items: center; gap: 6px; }
 .badge { display: inline-flex; line-height: 0; border-radius: 8px; }
 .bsq {
@@ -290,7 +277,6 @@ select:focus { border-color: var(--accent); }
 .pick .x:hover { background: var(--danger); }
 .badge-tray .done { margin-left: auto; padding: 6px 14px; font-size: 13px; background: #3a3a44; }
 
-/* Popups */
 .overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,.7);
   display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 10;
@@ -308,12 +294,10 @@ select:focus { border-color: var(--accent); }
 .error { color: var(--danger); font-size: 13px; min-height: 16px; margin: 8px 0 0; }
 .note { color: var(--muted); font-size: 13px; margin: 8px 0 0; }
 
-/* Profile picture field in Update Info */
 .avatar-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .avatar.small { width: 56px; height: 56px; font-size: 22px; }
 .avatar-row .btn { padding: 8px 14px; font-size: 14px; }
 
-/* Update Info revamp */
 #infoModal .modal { max-width: 660px; }
 .dd-btn {
   display: flex; justify-content: space-between; align-items: center; width: 100%;
@@ -334,7 +318,6 @@ select:focus { border-color: var(--accent); }
 .ed-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 .stat-box input { margin-top: 2px; padding: 8px 10px; font-size: 14px; }
 
-/* Update Info: profile-style editor */
 .pill-btn {
   display: inline-flex; align-items: center; gap: 8px;
   background: var(--panel2); color: var(--text); border: 1px solid var(--border);
@@ -379,8 +362,6 @@ select:focus { border-color: var(--accent); }
 .ed-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
 .stat-box input { margin-top: 2px; padding: 8px 10px; font-size: 14px; }
 
-
-/* Admin Panel + Update Elo */
 .admin-menu { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; }
 .admin-menu .btn { padding: 14px 18px; font-weight: 700; }
 #eloModal .modal { max-width: 1100px; }
@@ -411,13 +392,11 @@ select:focus { border-color: var(--accent); }
 .mult-row input { text-align: center; }
 #eloModal .seg button.on { background: #3a3a44; color: var(--text); }
 
-/* Gamemode tabs: Solos | Duos | Trios */
 .mode-bar { max-width: 1100px; margin: 0 auto; padding: 22px 20px 0; }
 .modal .mode-bar { max-width: none; padding: 0 0 16px; }
 #infoModal .mode-bar { padding: 18px 0 0; }
 #profiles main { padding-top: 18px; }
 
-/* Duos: two teams side by side (Position 1 = won, Position 2 = lost) */
 .teams { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 @media (max-width: 900px) { .teams { grid-template-columns: 1fr; } }
 
@@ -437,12 +416,10 @@ select:focus { border-color: var(--accent); }
 .team-pts { margin: 0; max-width: 260px; }
 .team-pts input { padding: 8px 10px; font-size: 14px; }
 
-/* losing team's Calculated Elo box in red instead of green */
 .team.lost .calc {
   background: rgba(224, 93, 93, .12); border-color: rgba(224, 93, 93, .45); color: var(--danger);
 }
 
-/* ---------- Game History tab ---------- */
 .gt-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .gt-card {
   background: var(--panel); border: 1px solid var(--border); border-radius: 18px;
