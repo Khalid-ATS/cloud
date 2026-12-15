@@ -1,5 +1,3 @@
-/* ---------- Editable numbers, grouped like the profile tabs ---------- */
-// Everything else (Games Played, Current/Net Elo, ratios, percentages) is calculated automatically.
 const NUM_SECTIONS = {
   Games: [
     ["games_won", "Games Won"],
@@ -25,19 +23,17 @@ const NUM_SECTIONS = {
 };
 const NUM_KEYS = Object.values(NUM_SECTIONS).flat().map(x => x[0]);
 
-let avatarValue = "";      // "" = default picture, otherwise a small image as a data URL
+let avatarValue = "";
 let selectedBadges = [];
 let seasonalOpen = false;
-let pickerOpen = false;    // is the badge tray open?
-let chosen = false;        // has a player (or "None") been picked yet?
-let selectedId = null;     // null = new profile, otherwise the ID of the player being edited
-let ddOpen = false;        // is the player list open?
-let activeTab = null;      // which category is open
-let editMode = "solo";     // which gamemode's numbers are shown in the boxes ("solo" or "duo")
-let statDraft = { solo: {}, duo: {} };   // what is typed in the number boxes, for each gamemode
+let pickerOpen = false;
+let chosen = false;
+let selectedId = null;
+let ddOpen = false;
+let activeTab = null;
+let editMode = "solo";
+let statDraft = { solo: {}, duo: {} };
 
-/* ---------- Picture ---------- */
-// Shrinks the chosen image to a 256x256 square so it stays small
 function processImage(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -77,8 +73,6 @@ function renderAvatarBox() {
   if (rm) rm.disabled = !avatarValue;
 }
 
-/* ---------- Badges (same spot as on the profile) ---------- */
-// Elo rank + chosen badges as chips, each badge with a small x, then a "+ Badge" button
 function removableChip(k) {
   const w = document.createElement("span"); w.className = "edchip";
   w.innerHTML = chipHtml(k);
@@ -184,7 +178,6 @@ function renderTray() {
   wrap.append(note);
 }
 
-/* ---------- Player chooser (small oval, display names only) ---------- */
 function renderPlayerPicker() {
   const wrap = $("playerPick");
   if (!wrap) return;
@@ -214,17 +207,14 @@ function renderPlayerPicker() {
   wrap.append(list);
 }
 
-// Close the list when you click anywhere else
 document.addEventListener("click", (e) => {
   if (ddOpen && !e.target.closest("#playerPick")) { ddOpen = false; renderPlayerPicker(); }
 });
 
-/* ---------- Building the editor (laid out like a profile) ---------- */
 function buildEditor() {
   const ed = document.createElement("div");
   ed.id = "editor"; ed.className = "hidden";
 
-  // Reset / Delete
   const acts = document.createElement("div"); acts.className = "ed-actions";
   const resetBtn = document.createElement("button");
   resetBtn.type = "button"; resetBtn.className = "btn secondary"; resetBtn.id = "resetBtn";
@@ -236,7 +226,6 @@ function buildEditor() {
   acts.append(resetBtn, delBtn);
   ed.append(acts);
 
-  // Head: picture on the left (with Upload / Remove), info on the right
   const head = document.createElement("div"); head.className = "p-head big ed-head";
 
   const left = document.createElement("div"); left.className = "ed-av";
@@ -286,7 +275,6 @@ function buildEditor() {
   const tray = document.createElement("div"); tray.id = "badgeTray"; tray.className = "hidden";
   ed.append(tray);
 
-  // About Me
   const about = document.createElement("div"); about.className = "about";
   const at2 = document.createElement("div"); at2.className = "about-title"; at2.textContent = "About Me";
   const ta = document.createElement("textarea");
@@ -296,7 +284,6 @@ function buildEditor() {
   about.append(at2, ta);
   ed.append(about);
 
-  // Category tags + editable numbers
   const tabs = document.createElement("div"); tabs.className = "tabs"; tabs.id = "edTabs";
   const grids = document.createElement("div"); grids.id = "edGrids";
   for (const [name, items] of Object.entries(NUM_SECTIONS)) {
@@ -337,12 +324,10 @@ function showTab() {
   document.querySelectorAll("#edGrids .stat-grid").forEach(g => g.classList.toggle("hidden", g.dataset.tab !== activeTab));
 }
 
-/* ---------- Gamemode tabs (Solos | Duos | Trios) for the number boxes ---------- */
-// The number boxes show one gamemode at a time. What was typed for the other gamemode is kept in statDraft.
-function syncDraft() {                 // boxes -> draft
+function syncDraft() {
   for (const k of NUM_KEYS) statDraft[editMode][k] = $("f_" + k).value;
 }
-function fillStatInputs() {            // draft -> boxes
+function fillStatInputs() {
   for (const k of NUM_KEYS) $("f_" + k).value = statDraft[editMode][k] ?? "0";
 }
 function renderEditSeg() { buildModeSeg($("editSeg"), editMode, switchEditMode); }
@@ -360,7 +345,6 @@ function switchEditMode(m) {
   renderGameHistory();
 }
 
-/* ---------- Opening the popup ---------- */
 function openForm() {
   chosen = false; selectedId = null; ddOpen = false; pickerOpen = false;
   avatarValue = ""; selectedBadges = []; activeTab = null;
@@ -381,7 +365,6 @@ function openForm() {
 }
 $("infoCancel").onclick = () => { ddOpen = false; $("infoModal").classList.add("hidden"); };
 
-// Fills every box with a player's saved info (null = empty form for a new profile)
 function loadInto(p) {
   $("f_display_name").value = p ? p.display_name || "" : "";
   $("f_username").value = p ? p.username || "" : "";
@@ -409,7 +392,6 @@ function selectPlayer(id) {
   renderGameHistory();
 }
 
-/* ---------- Reset and Delete ---------- */
 async function resetPlayer() {
   if (selectedId === null) { loadInto(null); validate(); return; }
   const p = players.find(x => x.id === selectedId);
@@ -417,7 +399,6 @@ async function resetPlayer() {
   const label = modeLabel(editMode);
   if (!confirm(`Reset all ${label} stats for ${p.display_name} (${tagFor(p)}) to 0? Anything you typed but did not save is lost.`)) return;
 
-  // Solos use the original function, Duos use the new one (see the SQL file)
   const fn = editMode === "duo" ? "reset_player_duo" : "reset_player";
   const { error } = await db.rpc(fn, { p_password: adminPassword, p_id: selectedId });
   if (error) { $("formError").textContent = "Reset failed: " + error.message; return; }
@@ -441,7 +422,6 @@ async function deletePlayer() {
   await loadPlayers();
 }
 
-/* ---------- Checking the form ---------- */
 function validate() {
   if (!chosen) { $("saveBtn").disabled = true; return; }
   let ok = true;
@@ -450,7 +430,6 @@ function validate() {
     if ($("f_" + k).value.trim() === "") ok = false;
   }
 
-  // Check the numbers of BOTH gamemodes (the boxes only show one of them)
   syncDraft();
   let badOther = "";
   for (const m of ["solo", "duo"]) {
@@ -461,7 +440,6 @@ function validate() {
     }
   }
 
-  // The ID can't belong to somebody else
   const id = $("f_id").value.trim();
   const clash = id !== "" && id !== selectedId && players.some(p => p.id === id);
   $("f_id").classList.toggle("invalid", clash);
@@ -470,7 +448,7 @@ function validate() {
     : badOther ? `Some ${modeLabel(badOther)} numbers are not valid. Open the ${modeLabel(badOther)} tab to fix them.` : "";
   if (clash) ok = false;
 
-  renderChips();   // keeps the Elo rank chip in step with the Elo numbers
+  renderChips();
 
   $("formNote").textContent = selectedId === null
     ? "New profile: it will be created when you press Save."
@@ -478,7 +456,6 @@ function validate() {
   $("saveBtn").disabled = !ok;
 }
 
-/* ---------- Save ---------- */
 $("saveBtn").onclick = async () => {
   syncDraft();
   const v = (k) => $("f_" + k).value.trim();
@@ -492,7 +469,7 @@ $("saveBtn").onclick = async () => {
     avatar_url: avatarValue,
     badges: sortBadges(selectedBadges),
   };
-  for (const k of NUM_KEYS) data[k] = draftNum("solo", k);   // Solos numbers go with the profile, as before
+  for (const k of NUM_KEYS) data[k] = draftNum("solo", k);
 
   const duoData = {};
   for (const k of NUM_KEYS) duoData[k] = draftNum("duo", k);
@@ -507,16 +484,14 @@ $("saveBtn").onclick = async () => {
 
   $("saveBtn").disabled = true;
 
-  // 1) profile + Solos numbers (original function)
   const { error } = await db.rpc("admin_save_player", {
     p_password: adminPassword,
     p_old_id: selectedId,
     p_data: data,
   });
   if (error) { $("formError").textContent = "Save failed: " + error.message; $("saveBtn").disabled = false; return; }
-  selectedId = data.id;   // the player exists now (and the ID may have changed)
+  selectedId = data.id;
 
-  // 2) Duos numbers (new function)
   const duo = await db.rpc("admin_save_duo_stats", {
     p_password: adminPassword,
     p_id: data.id,
