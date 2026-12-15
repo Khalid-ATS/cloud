@@ -1,5 +1,3 @@
-/* ---------- Badges you assign by hand ---------- */
-// To change what the info box says, edit the "desc" text here.
 const BADGES = [
   { key: "heart", name: "Moderator", desc: "Supervises games and tournaments" },
   { key: "veteran", name: "Veteran", desc: "Loyal Cloud Player" },
@@ -11,7 +9,6 @@ const BADGES = [
   { key: "lower", name: "Lower Class", desc: "Be the only one with negative points" },
 ];
 
-// Seasonal badges you give by hand (shown inside "Seasonal Badges")
 const SEASONAL_MANUAL = [
   { key: "preseason", name: "First Generation Player", desc: "Cloud Player before Season 1" },
 ];
@@ -20,7 +17,6 @@ const SHINY_BADGES = new Set(["champion", "star", "fire", "upper"]);
 const SHAKE_BADGES = new Set(["veteran", "heart", "walkingl"]);
 const BADGE_BY_KEY = Object.fromEntries(ALL_BADGES.map(b => [b.key, b]));
 
-// Hidden sprite with the custom icons (not unicode emojis)
 const SPRITE = `
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
   <defs>
@@ -126,12 +122,10 @@ const SPRITE = `
 </svg>`;
 document.body.insertAdjacentHTML("afterbegin", SPRITE);
 
-// Icon in its own colored square (used in the badge picker)
 function iconSvg(key) {
   return `<span class="bsq bsq-${key}"><svg class="bicon" viewBox="0 0 24 24"><use href="#b-${key}"/></svg></span>`;
 }
 
-// Icon + name inside a colored chip (cards, profile popup and Update Info). Click it to see what it means.
 function chipHtml(key) {
   const b = BADGE_BY_KEY[key];
   const icon = `<svg class="bicon" viewBox="0 0 24 24"><use href="#b-${key}"/></svg>`;
@@ -141,7 +135,6 @@ function chipHtml(key) {
   return `<span class="${cls}" data-title="${b.name}" data-info="${b.desc}">${icon}${b.name}</span>`;
 }
 
-// In the order of the BADGES list, then the seasonal ones you give by hand
 function sortBadges(list) {
   const set = new Set(list || []);
   return ALL_BADGES.map(b => b.key).filter(k => set.has(k));
@@ -155,7 +148,6 @@ function manualSeasonal(list) {
   return SEASONAL_MANUAL.map(b => b.key).filter(k => set.has(k));
 }
 
-/* ---------- Seasonal badges: one per year, given to everyone automatically ---------- */
 const GEN_FIRST_YEAR = 2025;
 const GEN_AUTO_FROM = 2026;
 const GEN_WORDS = ["First", "Second", "Third", "Fourth", "Fifth", "Sixth", "Seventh", "Eighth", "Ninth", "Tenth",
@@ -194,7 +186,6 @@ function seasonalHtml(p) {
     `<div class="seasonal-body">${items.map(seasonChipHtml).join("")}</div></details>`;
 }
 
-/* ---------- Info box (click a title to open, click again or elsewhere to close) ---------- */
 const tip = document.createElement("div");
 tip.className = "tip";
 document.body.append(tip);
