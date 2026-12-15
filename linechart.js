@@ -36,7 +36,6 @@ let lcPan = null;
 const lcPlayer = () => players.find(p => p.id === lcId) || null;
 const lcView = (p) => forMode(p, lcMode);
 const lcGames = (v) => n0(v.games_won) + n0(v.games_lost);
-const lcSigned = (x) => (x > 0 ? "+" : "") + fmt(x);
 
 async function logHistory(ids, modes, source, extra) {
   const rows = [];
@@ -264,7 +263,6 @@ function chartShown() {
   renderChartPage();
 }
 
-/* ---------- Chart drawing ---------- */
 function lcSetup(c) {
   const dpr = window.devicePixelRatio || 1;
   const w = c.clientWidth, h = c.clientHeight;
@@ -402,8 +400,8 @@ function lcDrawMain() {
       ctx.fillStyle = "#0d0d0f"; ctx.beginPath(); ctx.arc(x, y, 5.5, 0, 7); ctx.fill();
       ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.stroke();
     }
-    const de = prev ? ` <span>(${lcSigned(p.elo - prev.elo)})</span>` : "";
-    const dw = prev ? ` <span>(${lcSigned(p.won - prev.won)})</span>` : "";
+    const de = prev ? ` <span>(${signedFmt(p.elo - prev.elo)})</span>` : "";
+    const dw = prev ? ` <span>(${signedFmt(p.won - prev.won)})</span>` : "";
     tip.innerHTML =
       `<div class="lc-tt-date">${LC_F.full.format(p.t)}</div>` +
       `<div class="lc-tt-time">${LC_F.time.format(p.t)} Dubai time</div>` +
@@ -447,7 +445,6 @@ function lcDrawAll() {
   lcDrawNav();
 }
 
-/* ---------- Interaction ---------- */
 const lcLocalX = (e, c) => e.clientX - c.getBoundingClientRect().left;
 
 function lcNearest(mx, w) {
