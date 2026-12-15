@@ -1,22 +1,18 @@
-/* ---------- Stat calculations ---------- */
 const round2 = (x) => String(Math.round(x * 100) / 100);
 const round1 = (x) => String(Math.round(x * 10) / 10);
 
-// "2.5 Games Won for every 1 Game Lost"
 function ratioText(won, lost, wonWord, lostWord, noneText) {
   if (won === 0 && lost === 0) return "N/A";
   if (lost === 0) return noneText;
   return `${round2(won / lost)} ${wonWord} for every 1 ${lostWord}`;
 }
 
-// "10% / 90%" (first = won, second = lost)
 function pctPair(won, lost) {
   const total = won + lost;
   if (total === 0) return "0% / 0%";
   return `${round1(won / total * 100)}% / ${round1(lost / total * 100)}%`;
 }
 
-// Adds a + sign to positive numbers
 function signed(x) {
   const s = round2(x);
   return x > 0 ? "+" + s : s;
@@ -49,7 +45,7 @@ function statSections(p) {
       ["Perfect to Imperfect Predictions Rate", ratioText(pp, ip, "Perfect", "Imperfect", "No imperfect predictions yet")],
     ],
     Elo: [
-      ["Current Elo", Math.max(net, 0)],   // never shown below 0
+      ["Current Elo", Math.max(net, 0)],
       ["Gross Elo Earned", gee],
       ["Gross Elo Lost", gel],
       ["Net Elo", net],
