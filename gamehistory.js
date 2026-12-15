@@ -26,8 +26,6 @@ function ghSnapshot(ids, mode) {
   return out;
 }
 
-const ghElo = (s) => Math.max(n0(s.gross_elo_earned) - n0(s.gross_elo_lost), 0);
-
 function ghDelta(row, prev) {
   const d = {};
   for (const k of GH_ADD) d[k] = 0;
@@ -46,7 +44,6 @@ function ghDelta(row, prev) {
 
 const ghClean = (s) => { const o = { ...s }; delete o._game; return o; };
 
-// Applies one game's change (d) to a "before" stats object and returns the "after" stats.
 function ghStep(b, d) {
   const a = { ...b };
   for (const k of GH_ADD) a[k] = Math.max(n0(b[k]) + d[k], 0);
@@ -56,12 +53,12 @@ function ghStep(b, d) {
     a.game_loss_streak = d.games_lost > 0 ? n0(b.game_loss_streak) + 1 : 0;
     a.game_best_loss_streak = Math.max(n0(b.game_best_loss_streak), a.game_loss_streak);
   }
-  a.peak_elo = Math.max(n0(b.peak_elo), ghElo(a));
+  a.gross_elo_lost = Math.min(a.gross_elo_lost, Math.max(a.gross_elo_earned, n0(b.gross_elo_lost)));
+  a.peak_elo = Math.max(n0(b.peak_elo), eloOf(a));
   a.highest_single_game_points = Math.max(n0(b.highest_single_game_points), d.career_points);
   return a;
 }
 
-// Plays every row after `idx` forward again from `state`, pushing the fixed-up rows into `patches`.
 function ghReplay(state, rows, idx, patches) {
   rows.slice(idx + 1).forEach((l, j) => {
     if (l.source === "admin" && l.stats_after) { state = ghClean(l.stats_after); return; }
@@ -69,7 +66,7 @@ function ghReplay(state, rows, idx, patches) {
     const b = { ...state };
     const a = ghStep(b, d);
     const gm = l.stats_after && l.stats_after._game;
-    patches.push({ id: l.id, elo: ghElo(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: gm ? { ...a, _game: gm } : a });
+    patches.push({ id: l.id, elo: eloOf(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: gm ? { ...a, _game: gm } : a });
     state = a;
   });
   return state;
@@ -106,8 +103,6 @@ function ghPlan(current, rows, targetId) {
   return { finalStats, patches, exact: false };
 }
 
-// Re-does one game with new numbers (newDelta) and replays all the player's later games on top of it.
-// Returns the fixed-up rows (the edited game first) and the player's new current stats.
 function ghEditPlan(rows, targetId, newDelta, meta) {
   const idx = rows.findIndex(r => r.id === targetId);
   const t = rows[idx];
@@ -115,33 +110,25 @@ function ghEditPlan(rows, targetId, newDelta, meta) {
   const patches = [];
   const b = ghClean(t.stats_before);
   const a = ghStep(b, newDelta);
-  patches.push({ id: t.id, elo: ghElo(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: { ...a, _game: meta } });
+  patches.push({ id: t.id, elo: eloOf(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: { ...a, _game: meta } });
   const finalStats = ghReplay(a, rows, idx, patches);
   return { finalStats, patches };
 }
 
-// The Elo formula (same as Update Elo) as a plain function, so editing a game can re-use it.
-// entries: [{ elo, wins, streak, lossStreak, pos, perf, imp, pts }]  (elo/wins/streaks = values BEFORE the game)
-// In Duos, pos 1 = won team, pos 2 = lost team.
-function ghCalcGame(entries, mode, mult) {
-  return eloChanges(entries, mode, mult).map(x => x.change);
-}
-
-async function ghChain(playerId, mode) {
+async function ghFetchPages(makeQuery) {
   const rows = [];
-  let from = 0;
-  while (true) {
-    const { data, error } = await db.from("elo_history").select(GH_COLS)
-      .eq("player_id", playerId).eq("mode", mode)
-      .order("played_at", { ascending: true }).order("id", { ascending: true })
-      .range(from, from + 999);
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await makeQuery().range(from, from + 999);
     if (error) throw error;
     rows.push(...data);
-    if (data.length < 1000) break;
-    from += 1000;
+    if (data.length < 1000) return rows;
   }
-  return rows;
 }
+
+const ghBaseQuery = () => db.from("elo_history").select(GH_COLS)
+  .order("played_at", { ascending: true }).order("id", { ascending: true });
+const ghAllRows = () => ghFetchPages(ghBaseQuery);
+const ghChain = (playerId, mode) => ghFetchPages(() => ghBaseQuery().eq("player_id", playerId).eq("mode", mode));
 
 async function ghMembers(row) {
   if (!row.game_id) return [row];
@@ -210,8 +197,142 @@ async function ghDeleteGame(row) {
   await loadPlayers();
 }
 
+const GH_ALLKEYS = [...STAT_KEYS, ...LOSS_KEYS];
+const ghSameStats = (a, b) => !!a && !!b && GH_ALLKEYS.every(k => n0(a[k]) === n0(b[k]));
+const ghSameMeta = (a, b) => !!a && !!b && ["position", "perfect", "imperfect", "points", "mult"].every(k => Number(a[k]) === Number(b[k]));
+
+function ghPlanRefresh(rows, playerList, onlyKey) {
+  const prevOf = new Map(), last = new Map();
+  for (const r of rows) {
+    const k = r.player_id + "|" + r.mode;
+    prevOf.set(r.id, last.get(k) || null);
+    last.set(k, r);
+  }
+  const groups = new Map();
+  for (const r of rows) {
+    if (r.source !== "game") continue;
+    const gk = r.game_id || (r.mode + "|" + r.played_at);
+    if (!groups.has(gk)) groups.set(gk, { key: gk, mode: r.mode, rows: [] });
+    groups.get(gk).rows.push(r);
+  }
+
+  const st = new Map();
+  const stOf = (k) => { if (!st.has(k)) st.set(k, { state: null, dirty: false, frozen: false }); return st.get(k); };
+  const patches = new Map();
+  const report = [];
+  const done = new Set();
+  let recomputed = 0, skipped = 0;
+
+  for (const r of rows) {
+    if (done.has(r.id)) continue;
+    if (r.source !== "game") {
+      const s = stOf(r.player_id + "|" + r.mode);
+      if (r.stats_after) { s.state = ghClean(r.stats_after); s.dirty = false; s.frozen = false; }
+      continue;
+    }
+    const g = groups.get(r.game_id || (r.mode + "|" + r.played_at));
+    g.rows.forEach(x => done.add(x.id));
+    const want = onlyKey === undefined || onlyKey === g.key;
+
+    let ok = want;
+    const ms = g.rows.map(row => {
+      const s = stOf(row.player_id + "|" + row.mode);
+      const meta = row.stats_after && row.stats_after._game;
+      const d = ghDelta(row, prevOf.get(row.id));
+      const won = d.games_won > 0;
+      let pos = meta && meta.position ? Number(meta.position) : null;
+      if (pos === null) pos = g.mode === "duo" ? (won ? 1 : 2) : (won ? 1 : null);
+      const b = s.dirty && s.state ? { ...s.state } : (row.stats_before ? ghClean(row.stats_before) : null);
+      if (!b || !row.stats_after || pos === null || s.frozen || !playerList.find(x => x.id === row.player_id)) ok = false;
+      return { row, s, meta, d, pos, b };
+    });
+
+    if (ok) {
+      recomputed++;
+      const mult = ms.map(m => m.meta && Number(m.meta.mult) > 0 ? Number(m.meta.mult) : 1).find(x => x !== 1) || 1;
+      const inp = ms.map(m => ({
+        perf: m.meta ? n0(m.meta.perfect) : n0(m.d.perfect_predictions),
+        imp: m.meta ? n0(m.meta.imperfect) : n0(m.d.imperfect_predictions),
+        pts: m.meta ? n0(m.meta.points) : n0(m.d.career_points),
+      }));
+    const res = eloChanges(ms.map((m, i) => entryOf(m.b, m.pos, inp[i].perf, inp[i].imp, inp[i].pts)), g.mode, mult);
+
+      const who = [];
+      ms.forEach((m, i) => {
+        const change = res[i].change;
+        const won = m.pos === 1;
+        const d = {
+          games_won: won ? 1 : 0, games_lost: won ? 0 : 1,
+          gross_elo_earned: Math.max(change, 0), gross_elo_lost: Math.max(-change, 0),
+          perfect_predictions: inp[i].perf, imperfect_predictions: inp[i].imp, career_points: inp[i].pts,
+        };
+        const a = ghStep(m.b, d);
+        const newMeta = { position: m.pos, perfect: inp[i].perf, imperfect: inp[i].imp, points: inp[i].pts, mult };
+        const oldBefore = m.row.stats_before ? eloOf(m.row.stats_before) : 0;
+        const oldChange = n0(m.row.elo) - oldBefore;
+        const newChange = eloOf(a) - eloOf(m.b);
+        if (oldChange !== newChange) who.push({ id: m.row.player_id, from: oldChange, to: newChange });
+
+        const sameAfter = ghSameStats(a, m.row.stats_after);
+        const same = sameAfter && ghSameStats(m.b, m.row.stats_before) && ghSameMeta(newMeta, m.meta) && n0(m.row.elo) === eloOf(a);
+        if (!same) patches.set(m.row.id, { id: m.row.id, elo: eloOf(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: m.b, stats_after: { ...a, _game: newMeta } });
+        m.s.state = a;
+        m.s.dirty = !sameAfter;
+      });
+      if (who.length) report.push({ key: g.key, who });
+      continue;
+    }
+
+    if (want) skipped++;
+    for (const m of ms) {
+      const s = m.s;
+      if (!s.dirty) {
+        if (m.row.stats_after) s.state = ghClean(m.row.stats_after); else s.frozen = true;
+        continue;
+      }
+      if (s.frozen || !s.state) continue;
+      const b = { ...s.state };
+      const a = ghStep(b, m.d);
+      const gm = m.row.stats_after && m.row.stats_after._game;
+      patches.set(m.row.id, { id: m.row.id, elo: eloOf(a), games_won: a.games_won, games_lost: a.games_lost, stats_before: b, stats_after: gm ? { ...a, _game: gm } : a });
+      s.state = a;
+    }
+  }
+
+  const writes = [];
+  for (const [k, s] of st) {
+    if (!s.dirty || !s.state) continue;
+    const [id, mode] = k.split("|");
+    const p = playerList.find(x => x.id === id);
+    if (!p) continue;
+    if (!ghSameStats(s.state, ghStats(p, mode))) writes.push({ id, mode, stats: s.state });
+  }
+  return { patches: [...patches.values()], writes, report, recomputed, skipped };
+}
+
+async function ghRefresh(onlyKey) {
+  const rows = await ghAllRows();
+  const plan = ghPlanRefresh(rows, players, onlyKey);
+
+  for (let i = 0; i < plan.patches.length; i += 300) {
+    const res = await db.rpc("delete_game_entries", { p_password: adminPassword, p_delete_ids: [], p_patch: plan.patches.slice(i, i + 300) });
+    if (res.error) throw res.error;
+  }
+  for (const w of plan.writes) {
+    const p = players.find(x => x.id === w.id);
+    const res = await ghWriteStats(p, w.mode, w.stats);
+    if (res.error) {
+      await loadPlayers();
+      throw new Error("The games were updated in the history, but " + p.display_name + "'s totals could not be saved (" + res.error.message + "). Press Refresh again to retry.");
+    }
+  }
+  lcCache.clear();
+  if (typeof gtInvalidate === "function") gtInvalidate();
+  await loadPlayers();
+  return plan;
+}
+
 const GH_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Dubai", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
-const ghSigned = (x) => (x > 0 ? "+" : "") + fmt(x);
 
 async function renderGameHistory() {
   const box = $("gameHistory");
@@ -253,7 +374,7 @@ async function renderGameHistory() {
 
     const what = document.createElement("div");
     what.className = "gh-what";
-    what.textContent = (d.games_won > 0 ? "Win" : "Loss") + "  ·  " + ghSigned(eloChange) + " Elo";
+    what.textContent = (d.games_won > 0 ? "Win" : "Loss") + "  ·  " + signedFmt(eloChange) + " Elo";
     if (!r.stats_before) what.title = "Older entry: only Elo and wins/losses are undone when you delete it.";
 
     const del = document.createElement("button");
