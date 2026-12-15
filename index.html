@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cloud Players</title>
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="stylesheet" href="style.css?v=8">
   <link rel="stylesheet" href="linechart.css?v=1">
 </head>
 <body>
@@ -29,12 +29,10 @@
     <button id="updateBtn" class="btn">Admin Panel</button>
   </nav>
 
-  <!-- Player Profiles (opens first) -->
   <div id="profiles">
     <main id="list"></main>
   </div>
 
-  <!-- Player Rankings -->
   <section id="rankings" class="page hidden">
     <h2 class="page-title">Player Rankings</h2>
 
@@ -64,7 +62,6 @@
     </div>
   </section>
 
-  <!-- Player Line Chart -->
   <section id="chart" class="page hidden">
     <div class="lc-head">
       <button id="lcName" class="lc-name" type="button" disabled>Display Name</button>
@@ -109,7 +106,6 @@
     <div id="lcPicker" class="lc-picker"></div>
   </section>
 
-  <!-- Game History -->
   <section id="history" class="page hidden">
     <h2 class="page-title">Game History</h2>
     <div class="filters">
@@ -123,7 +119,6 @@
     <div class="gt-more"><button id="gtMore" class="btn secondary hidden">Show more</button></div>
   </section>
 
-  <!-- Game popup (View Game / Edit Game) -->
   <div id="gameModal" class="overlay hidden">
     <div class="modal gt-modal">
       <div id="gameBody"></div>
@@ -133,7 +128,6 @@
     </div>
   </div>
 
-  <!-- Profile popup (opens from View Profile) -->
   <div id="profileModal" class="overlay hidden">
     <div class="modal">
       <div class="mode-bar"><div id="profileSeg" class="seg"></div></div>
@@ -144,7 +138,6 @@
     </div>
   </div>
 
-  <!-- Password popup -->
   <div id="pwModal" class="overlay hidden">
     <div class="modal small">
       <h2>Enter Password</h2>
@@ -157,7 +150,6 @@
     </div>
   </div>
 
-  <!-- Admin Panel menu -->
   <div id="adminModal" class="overlay hidden">
     <div class="modal small">
       <h2>Admin Panel</h2>
@@ -171,7 +163,6 @@
     </div>
   </div>
 
-  <!-- Update Info popup -->
   <div id="infoModal" class="overlay hidden">
     <div class="modal">
       <h2>Update Info</h2>
@@ -185,7 +176,6 @@
     </div>
   </div>
 
-  <!-- Update Elo popup -->
   <div id="eloModal" class="overlay hidden">
     <div class="modal">
       <h2>Update Elo</h2>
@@ -205,8 +195,8 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
-  <!-- Order matters: each file can only use things from the files above it. -->
   <script src="config.js"></script>
+  <script src="elo.js"></script>
   <script src="badges.js"></script>
   <script src="ranks.js"></script>
   <script src="stats.js"></script>
