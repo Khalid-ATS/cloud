@@ -2,15 +2,16 @@ const SUPABASE_URL = "https://dtwjulokzfzkxngarrax.supabase.co";
 const SUPABASE_KEY = "sb_publishable_NnGoNuWIzw-LuN_Xebv8ag_TDBRNT8Y";
 const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-// Small helpers and shared data used by every other file
 const $ = (id) => document.getElementById(id);
 const n0 = (x) => Number(x) || 0;
+const fmt = (x) => x.toLocaleString("en-US");
+const eloOf = (stats) => Math.max(n0(stats.gross_elo_earned) - n0(stats.gross_elo_lost), 0);
+const signedFmt = (x) => (x > 0 ? "+" : "") + fmt(x);
+const padId = (id) => (/^\d+$/.test(id) ? id.padStart(4, "0") : id);
 
-let players = [];        // the loaded player list
-let adminPassword = "";  // set after the password popup succeeds
+let players = [];
+let adminPassword = "";
 
-/* ---------- Gamemodes ---------- */
-// Solos and Duos work. Trios is "coming soon" (shown, but not clickable).
 const MODES = [
   { key: "solo", label: "Solos" },
   { key: "duo",  label: "Duos" },
@@ -18,7 +19,6 @@ const MODES = [
 ];
 const modeLabel = (m) => (MODES.find(x => x.key === m) || MODES[0]).label;
 
-// Every number that is tracked separately for each gamemode
 const STAT_KEYS = [
   "games_won", "games_lost", "game_streak", "game_best_streak",
   "perfect_predictions", "imperfect_predictions",
@@ -26,14 +26,10 @@ const STAT_KEYS = [
   "career_points", "highest_single_game_points",
 ];
 
-// Loss streaks (also tracked separately for each gamemode)
 const LOSS_KEYS = ["game_loss_streak", "game_best_loss_streak"];
 
-// Solo numbers use the normal column names. Duo numbers have "duo_" in front (duo_games_won ...).
 const statKey = (mode, key) => (mode === "duo" ? "duo_" + key : key);
 
-// Returns the player with the chosen gamemode's numbers in the normal stat names,
-// so rankFor(), statSections(), eloOf() ... work for any gamemode without changes.
 function forMode(p, mode) {
   if (mode !== "duo") return p;
   const v = { ...p };
@@ -41,7 +37,6 @@ function forMode(p, mode) {
   return v;
 }
 
-// Draws the  Solos | Duos | Trios  tabs inside `box`. onPick(modeKey) runs when a tab is clicked.
 function buildModeSeg(box, current, onPick) {
   box.innerHTML = "";
   for (const m of MODES) {
@@ -55,4 +50,12 @@ function buildModeSeg(box, current, onPick) {
   }
 }
 
-let gameMode = "solo";   // the gamemode shown on Player Profiles and Player Rankings
+let gameMode = "solo";
+
+function byId(a, b) {
+  const an = /^\d+$/.test(a.id), bn = /^\d+$/.test(b.id);
+  if (an && bn) return Number(a.id) - Number(b.id);
+  if (an) return -1;
+  if (bn) return 1;
+  return a.id.localeCompare(b.id);
+}
