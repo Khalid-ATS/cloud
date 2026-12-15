@@ -1,6 +1,4 @@
-/* ---------- Admin Panel: password, then the two options ---------hi- */
 $("updateBtn").onclick = () => {
-  // Already logged in since the page was loaded: skip the password
   if (adminPassword) { $("adminModal").classList.remove("hidden"); return; }
   $("pwInput").value = ""; $("pwError").textContent = "";
   $("pwModal").classList.remove("hidden"); $("pwInput").focus();
@@ -8,7 +6,6 @@ $("updateBtn").onclick = () => {
 $("pwCancel").onclick = () => $("pwModal").classList.add("hidden");
 $("pwInput").addEventListener("keydown", e => { if (e.key === "Enter") $("pwOk").click(); });
 
-// True when the request failed because of the connection (offline, server unreachable ...)
 const isNetworkError = (err) =>
   !navigator.onLine ||
   /failed to fetch|networkerror|network request failed|load failed|fetch failed/i.test((err && err.message) || "");
