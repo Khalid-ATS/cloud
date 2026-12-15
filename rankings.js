@@ -18,17 +18,9 @@ document.querySelectorAll(".nav-tab").forEach(b => { b.onclick = () => setView(b
 $("tierSel").innerHTML = `<option value="all">All</option>` + TIERS.map((t, i) => `<option value="${i}">${t}</option>`).join("");
 $("tierSel").onchange = () => { tierFilter = $("tierSel").value; renderRankings(); };
 
-const eloOf = (p) => Math.max(n0(p.gross_elo_earned) - n0(p.gross_elo_lost), 0);
 const gamesOf = (v) => n0(v.games_won) + n0(v.games_lost);
-const idTag = (p) => "#" + (/^\d+$/.test(p.id) ? p.id.padStart(4, "0") : p.id);
-const milestoneOf = (elo) => {
-  if (elo < 100) return 100;
-  if (elo < 500) return 500;
-  if (elo < 1000) return 1000;
-  const step = Math.pow(10, Math.floor(Math.log10(elo)));
-  return (Math.floor(elo / step) + 1) * step;
-};
-const eloText = (elo) => `${fmt(elo)} (${fmt(milestoneOf(elo) - elo)} more to ${fmt(milestoneOf(elo))})`;
+const idTag = (p) => "#" + padId(p.id);
+const eloText = (elo) => `${fmt(elo)} (${fmt(nextMilestoneOf(elo) - elo)} more to ${fmt(nextMilestoneOf(elo))})`;
 const clampPct = (x) => Math.max(0, Math.min(100, x));
 
 function barCell(text, pct, color) {
