@@ -1,10 +1,7 @@
-/* ---------- Player cards ---------- */
 function tagFor(p) {
-  const num = /^\d+$/.test(p.id) ? p.id.padStart(4, "0") : p.id;
-  return "@" + p.username + "#" + num;
+  return "@" + p.username + "#" + padId(p.id);
 }
 
-// Circle profile picture. Uses the uploaded picture if there is one, otherwise the first letter.
 function makeAvatar(p) {
   const av = document.createElement("div");
   av.className = "avatar";
@@ -72,12 +69,10 @@ function render() {
 
 $("search").addEventListener("input", () => renderAll());
 
-/* ---------- Profile popup ---------- */
-let profilePlayer = null;   // the player whose popup is open
-let profileTab = null;      // which category tag is open
-let profileMode = "solo";  // which gamemode the open popup shows (its own tabs)
+let profilePlayer = null;
+let profileTab = null;
+let profileMode = "solo";
 
-// Draws the popup for the current gamemode (Solos / Duos)
 function drawProfile() {
   const p = profilePlayer;
   if (!p) return;
@@ -90,7 +85,6 @@ function drawProfile() {
   const head = makeHead(p, profileMode); head.classList.add("big");
   body.append(head);
 
-  // About Me
   const about = document.createElement("div"); about.className = "about";
   const title = document.createElement("div"); title.className = "about-title"; title.textContent = "About Me";
   const text = document.createElement("div");
@@ -99,7 +93,6 @@ function drawProfile() {
   about.append(title, text);
   body.append(about);
 
-  // Category tags (ovals)
   const tabs = document.createElement("div"); tabs.className = "tabs";
   for (const name of Object.keys(sections)) {
     const t = document.createElement("button");
@@ -111,7 +104,6 @@ function drawProfile() {
   }
   body.append(tabs);
 
-  // Stats for the chosen tag (rounded rectangles)
   if (profileTab) {
     const grid = document.createElement("div"); grid.className = "stat-grid";
     for (const [label, value] of sections[profileTab]) {
@@ -124,7 +116,6 @@ function drawProfile() {
   }
 }
 
-// Switching Solos / Duos inside the popup only changes the popup
 function setProfileMode(m) {
   profileMode = m;
   buildModeSeg($("profileSeg"), profileMode, setProfileMode);
